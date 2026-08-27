@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/">
+    <file alias="EmbeddedFlightMap.qml">EmbeddedFlightMap.qml</file>
+  </qresource>
+</RCC>

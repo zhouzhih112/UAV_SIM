@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<launch>
+  <arg name="python_executable" default="$(env HOME)/yolov11_venv/bin/python"/>
+  <arg name="use_gpu" default="true"/>
+  <arg name="weight_path" default="$(find yolov11_ros)/weights/yolo11n.pt"/>
+  <arg name="image_topic" default="/typhoon_h480_0/cgo3_camera/image_raw"/>
+  <arg name="pub_topic" default="/yolov11/BoundingBoxes"/>
+  <arg name="visualization_topic" default="/yolov11/detection_image"/>
+  <arg name="camera_frame" default="cgo3_camera_optical_frame"/>
+  <arg name="visualize" default="true"/>
+  <arg name="enable_tracking" default="true"/>
+  <arg name="tracker" default="bytetrack.yaml"/>
+  <arg name="conf" default="0.3"/>
+  <arg name="iou" default="0.5"/>
+  <arg name="image_size" default="640"/>
+
+  <node pkg="yolov11_ros" type="yolo_v11.py" name="yolov11_ros"
+        output="screen" launch-prefix="$(arg python_executable)">
+    <!-- The venv inherits ROS itself via system-site-packages. Add catkin's
+         generated Python messages explicitly so launch also works in a shell
+         that has not re-sourced devel/setup.bash after the first build. -->
+    <env name="PYTHONPATH"
+         value="$(env HOME)/catkin_ws/devel/lib/python3/dist-packages:/opt/ros/noetic/lib/python3/dist-packages"/>
+    <param name="use_gpu" value="$(arg use_gpu)"/>
+    <param name="weight_path" value="$(arg weight_path)"/>
+    <param name="image_topic" value="$(arg image_topic)"/>
+    <param name="pub_topic" value="$(arg pub_topic)"/>
+    <param name="visualization_topic" value="$(arg visualization_topic)"/>
+    <param name="camera_frame" value="$(arg camera_frame)"/>
+    <param name="visualize" value="$(arg visualize)"/>
+    <param name="enable_tracking" value="$(arg enable_tracking)"/>
+    <param name="tracker" value="$(arg tracker)"/>
+    <param name="conf" value="$(arg conf)"/>
+    <param name="iou" value="$(arg iou)"/>
+    <param name="image_size" value="$(arg image_size)"/>
+  </node>
+</launch>

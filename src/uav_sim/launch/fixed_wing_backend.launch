@@ -1,0 +1,155 @@
+<launch>
+  <arg name="world_name" />
+  <arg name="px4_root" default="$(env HOME)/PX4-Autopilot" />
+  <arg name="excel_path" default="$(find uav_sim)/data/UAV_dataset_4uav_ros_vtol_combined.xlsx" />
+  <!-- The Standard VTOL SDF contains its own z=0.246 m ground pose. -->
+  <arg name="ground_z" default="0.0" />
+  <arg name="gui" default="true" />
+  <arg name="update_rate" default="50.0" />
+  <arg name="controller_mode" default="2" />
+  <arg name="seed" default="1" />
+  <arg name="px4_work_root" default="$(env HOME)/.ros/uav_sim_px4" />
+  <arg name="model_profile" default="standard" />
+  <arg name="record_gazebo_actual" default="true" />
+  <arg name="load_gimbal_controllers" default="true" />
+  <arg name="gazebo_export_root"
+       default="$(env HOME)/uav_sim_results/gui_exports" />
+  <arg name="gazebo_master_uri" default="http://127.0.0.1:11345" />
+  <arg name="preloaded_models" default="false" />
+  <arg name="preloaded_model_path" default="/tmp/uav_sim_no_preloaded_models" />
+
+  <!-- Pin gzserver, gzclient and every nested vehicle launch to one Gazebo
+       transport master. This prevents a client inherited from another shell
+       from showing the world while missing the dynamically spawned VTOLs. -->
+  <env name="GAZEBO_MASTER_URI" value="$(arg gazebo_master_uri)" />
+  <env name="GAZEBO_MODEL_PATH"
+       value="$(arg preloaded_model_path):$(find models)/models:$(find models)/..:$(env HOME)/.gazebo/models:$(arg px4_root)/Tools/simulation/gazebo-classic/sitl_gazebo-classic/models:$(optenv GAZEBO_MODEL_PATH)" />
+  <!-- Keep scene loading deterministic. Every selectable world uses local
+       resources, so Gazebo should never wait on the online model database. -->
+  <env name="GAZEBO_MODEL_DATABASE_URI" value="" />
+  <env name="GAZEBO_PLUGIN_PATH"
+       value="$(arg px4_root)/build/px4_sitl_default/build_gazebo-classic:$(optenv GAZEBO_PLUGIN_PATH)" />
+  <env name="PX4_HOME" value="$(arg px4_root)" />
+  <env name="UAV_SIM_PX4_WORK_ROOT" value="$(arg px4_work_root)" />
+
+  <include file="$(find gazebo_ros)/launch/empty_world.launch">
+    <arg name="world_name" value="$(arg world_name)" />
+    <arg name="paused" value="false" />
+    <arg name="use_sim_time" value="true" />
+    <!-- Start the server directly. The client is launched separately after
+         all configured models exist, using local assets only. -->
+    <arg name="gui" value="false" />
+    <arg name="extra_gazebo_args" value="--seed $(arg seed)" />
+  </include>
+
+  <node if="$(arg gui)" pkg="uav_sim" type="offline_gzclient.py"
+        name="gazebo_gui" output="screen" required="false" />
+
+  <node pkg="uav_sim" type="spawn_px4_vtol_sitl.py"
+        name="spawn_px4_vtol_sitl" output="screen" required="true">
+    <param name="excel_path" value="$(arg excel_path)" />
+    <param name="ground_z" value="$(arg ground_z)" />
+    <param name="px4_root" value="$(arg px4_root)" />
+    <param name="px4_work_root" value="$(arg px4_work_root)" />
+    <param name="model_profile" value="$(arg model_profile)" />
+    <param name="model_profile_config"
+           value="$(find uav_sim)/config/vtol_dynamics_profiles.yaml" />
+    <!-- Retained for launch-file compatibility; the spawner starts all PX4
+         instances concurrently to satisfy Gazebo lockstep startup. -->
+    <param name="spawn_interval" value="0.0" />
+    <param name="load_gimbal_controllers"
+           value="$(arg load_gimbal_controllers)" />
+    <param name="preloaded_models" value="$(arg preloaded_models)" />
+  </node>
+
+  <node pkg="uav_sim" type="vtol_takeoff_controller.py"
+        name="vtol_takeoff_controller" output="screen" required="true">
+    <param name="excel_path" value="$(arg excel_path)" />
+    <param name="transition_lead" value="250.0" />
+    <!-- With a 14 m/s Excel handoff, request transition near 11 m/s and let
+         fixed-wing acceleration complete the remaining speed change. -->
+    <param name="transition_speed_lead" value="3.0" />
+    <!-- Stock standard_vtol has VT_ARSP_TRANS=10 m/s but
+         MPC_XY_VEL_MAX=8 m/s.  Raise the position-controlled corridor speed
+         and request transition only after a safe airspeed margin is present. -->
+    <param name="pretransition_velocity_limit" value="18.0" />
+    <param name="pretransition_cruise_speed" value="12.0" />
+    <!-- Excel V is the post-transition fixed-wing handoff target, not the
+         multicopter corridor limit. Keep it within the trajectory
+         controller's fixed-wing speed envelope. -->
+    <param name="maximum_handoff_speed" value="27.0" />
+    <param name="pretransition_timeout" value="20.0" />
+    <param name="transition_timeout" value="12.0" />
+    <!-- Use PX4's supported airspeed-less/open-loop transition branch.  ROS
+         still verifies actual MAVROS vxy >= Excel initial V - 3.0 m/s before
+         requesting it, so this only removes dependence on a stale
+         airspeed_validated topic in multi-instance SITL. -->
+    <param name="airspeedless_transition" value="1" />
+    <param name="open_loop_transition_time" value="3.0" />
+    <!-- Keep the Excel clock frozen while fixed-wing speed and course settle.
+         This is time-based and cannot fail because of a narrow speed gate. -->
+    <param name="fixed_wing_settle_time" value="5.0" />
+  </node>
+
+  <node pkg="uav_sim" type="dos_link_emulator.py"
+        name="dos_link_emulator" output="screen" required="true">
+    <param name="update_rate" value="$(arg update_rate)" />
+  </node>
+
+  <node pkg="uav_sim" type="resilient_trajectory_controller.py"
+        name="resilient_trajectory_controller" output="screen" required="true">
+    <param name="update_rate" value="$(arg update_rate)" />
+    <param name="controller_mode" value="$(arg controller_mode)" />
+    <param name="scenario_config_param" value="/uav_sim/paper" />
+    <!-- ULog error decomposition showed 3 to 6 m along/cross-track phase lag.
+         These gains increase position authority and damping together, while
+         retaining the existing bank/rate limits that prevent lateral sway. -->
+    <param name="position_gain" value="0.22" />
+    <param name="velocity_gain" value="0.65" />
+    <param name="velocity_derivative_gain" value="0.03" />
+    <param name="velocity_derivative_filter" value="0.85" />
+    <param name="velocity_derivative_limit" value="5.0" />
+    <!-- Axis-specific authority reduces speed-loop phase displacement while
+         keeping the lateral increment small enough to avoid roll sway. -->
+    <param name="along_track_position_boost" value="0.28" />
+    <param name="cross_track_position_boost" value="0.08" />
+    <param name="vertical_position_gain" value="0.40" />
+    <param name="vertical_velocity_gain" value="0.75" />
+    <!-- Remove steady height bias without allowing transition windup. -->
+    <param name="vertical_integral_gain" value="0.05" />
+    <param name="vertical_integral_limit" value="10.0" />
+    <param name="vertical_integral_correction_limit" value="0.50" />
+    <param name="formation_gain" value="0.30" />
+    <param name="heading_to_bank_gain" value="0.65" />
+    <param name="heading_deadband" value="0.015" />
+    <param name="bank_limit" value="0.35" />
+    <param name="bank_rate_limit" value="0.30" />
+    <param name="applied_bank_limit" value="0.45" />
+    <!-- ULog-calibrated standard_vtol forward-thrust mapping. -->
+    <param name="thrust_trim" value="0.40" />
+    <param name="thrust_speed_gain" value="3.50" />
+    <param name="maximum_thrust" value="0.70" />
+    <!-- Causal first/second differences of Excel position and RPY.  The
+         smoothed derivatives enter the existing attitude/thrust controller
+         as feed-forward terms; no competing PX4 position mode is enabled. -->
+    <param name="velocity_smoothing_time" value="0.06" />
+    <param name="acceleration_smoothing_time" value="0.16" />
+    <param name="angular_rate_smoothing_time" value="0.08" />
+    <param name="angular_acceleration_smoothing_time" value="0.18" />
+    <param name="reference_derivative_maximum_gap" value="0.25" />
+    <param name="acceleration_preview_time" value="0.18" />
+    <param name="attitude_preview_time" value="0.12" />
+    <param name="maximum_reference_acceleration" value="4.0" />
+    <param name="acceleration_thrust_gain" value="0.8" />
+    <param name="acceleration_bank_blend" value="0.65" />
+    <param name="angular_course_feedforward_gain" value="0.20" />
+    <param name="angular_flight_path_feedforward_gain" value="0.20" />
+  </node>
+
+  <node if="$(arg record_gazebo_actual)"
+        pkg="uav_sim" type="gazebo_actual_recorder.py"
+        name="gazebo_actual_recorder" output="screen" required="false">
+    <param name="output_root" value="$(arg gazebo_export_root)" />
+  </node>
+
+</launch>

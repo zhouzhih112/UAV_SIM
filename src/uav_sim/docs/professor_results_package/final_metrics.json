@@ -1,0 +1,55 @@
+{
+  "UAV1": {
+    "course_rmse_deg": 0.7136441607524286,
+    "formation_max_m": 3.2952519985625046,
+    "formation_rmse_m": 1.8949352562618929,
+    "height_max_abs_m": 0.49546566822579763,
+    "height_rmse_m": 0.304082172315583,
+    "samples": 4118,
+    "speed_rmse_mps": 0.1769157607675696,
+    "tracking_max_m": 14.33937375497023,
+    "tracking_rmse_m": 7.333162483823536
+  },
+  "UAV2": {
+    "course_rmse_deg": 1.0906543294191657,
+    "formation_max_m": 6.058611449970441,
+    "formation_rmse_m": 2.355746852106605,
+    "height_max_abs_m": 0.601195742609697,
+    "height_rmse_m": 0.29701875352725393,
+    "samples": 4118,
+    "speed_rmse_mps": 0.46321940557954044,
+    "tracking_max_m": 13.723478774546566,
+    "tracking_rmse_m": 7.747219781891631
+  },
+  "UAV3": {
+    "course_rmse_deg": 1.022599872603266,
+    "formation_max_m": 4.142444560510606,
+    "formation_rmse_m": 1.637635421568589,
+    "height_max_abs_m": 0.5113550194266239,
+    "height_rmse_m": 0.30317756612000774,
+    "samples": 4118,
+    "speed_rmse_mps": 0.21995435339746403,
+    "tracking_max_m": 14.297809930265554,
+    "tracking_rmse_m": 6.362834450196796
+  },
+  "UAV4": {
+    "course_rmse_deg": 0.7058840463530845,
+    "formation_max_m": 4.486435457230837,
+    "formation_rmse_m": 2.531763599337561,
+    "height_max_abs_m": 0.46869911775798556,
+    "height_rmse_m": 0.27990230153478113,
+    "samples": 4118,
+    "speed_rmse_mps": 0.19837227576063823,
+    "tracking_max_m": 10.080978928648275,
+    "tracking_rmse_m": 4.806549756259798
+  },
+  "fleet": {
+    "evaluation_end_s": 90.0,
+    "evaluation_start_s": 8.0,
+    "mean_formation_rmse_m": 2.105020282318662,
+    "mean_height_rmse_m": 0.29604519837440646,
+    "mean_tracking_rmse_m": 6.56244161804294,
+    "minimum_separation_m": 37.66764655315107,
+    "samples_per_uav": 4118
+  }
+}

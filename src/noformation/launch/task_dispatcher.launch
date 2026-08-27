@@ -1,0 +1,18 @@
+<launch>
+  <arg name="uav_count" default="8"/>
+  <arg name="bind_address" default="0.0.0.0"/>
+  <arg name="tcp_port" default="15000"/>
+  <arg name="frame_id" default="map"/>
+
+  <node pkg="aco_swarm_bridge"
+        type="task_dispatcher_node.py"
+        name="task_dispatcher_node"
+        output="screen">
+    <param name="uav_count" value="$(arg uav_count)"/>
+    <param name="bind_address" value="$(arg bind_address)"/>
+    <param name="tcp_port" value="$(arg tcp_port)"/>
+    <param name="frame_id" value="$(arg frame_id)"/>
+    <param name="enable_ros_ingress" value="true"/>
+    <param name="max_waypoints" value="10000"/>
+  </node>
+</launch>

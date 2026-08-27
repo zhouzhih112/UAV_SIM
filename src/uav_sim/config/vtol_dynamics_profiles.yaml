@@ -1,0 +1,42 @@
+version: 1
+
+# The stock model remains available as the safe baseline.  A non-standard
+# profile is applied to a temporary per-instance SDF at launch time; source
+# SDF files in the models package are never overwritten.
+profiles:
+  standard:
+    description: PX4 stock Standard VTOL (base_link mass 5 kg)
+
+  matlab_25kg_scaled:
+    description: >-
+      Flyable 25 kg similarity-scaled plant for MATLAB model-mismatch tests.
+      Mass, inertia, aerodynamic areas and motor authority are scaled together.
+    base_mass_kg: 25.0
+    base_inertia_kg_m2:
+      ixx: 2.388541666665
+      ixy: 0.0
+      ixz: 0.0
+      iyy: 1.708333333335
+      iyz: 0.0
+      izz: 4.055208333335
+    surface_area_scale: 5.0
+    motor_constant_scale: 5.0
+    rotor_drag_scale: 5.0
+    rolling_moment_scale: 5.0
+    air_density_kg_m3: 1.225
+    lift_slope_per_rad: 5.0
+
+# These are the literal values in generate_UAV_dataset_5nodes_original.m.
+# They are documented but deliberately not applied to the small Standard VTOL:
+# the inertias are over two orders of magnitude above the stock SDF and would
+# invalidate PX4's existing attitude/transition tuning.
+matlab_literal_reference:
+  mass_kg: 25.0
+  wing_area_m2: 0.5
+  wing_span_m: 2.5
+  mean_chord_m: 0.5
+  air_density_kg_m3: 1.225
+  inertia_kg_m2: {ixx: 100.0, iyy: 200.0, izz: 150.0, ixz: 10.0}
+  lift: {cl0: 0.3, cl_alpha: 5.0}
+  drag: {cd0: 0.02, cd_alpha: 0.1, cd_alpha2: 0.05}
+

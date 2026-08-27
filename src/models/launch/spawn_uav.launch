@@ -1,0 +1,42 @@
+<launch>
+    <arg name="ID" default="0"/>
+    <arg name="x" default="0"/> <arg name="y" default="0"/> <arg name="z" default="0"/>
+    <arg name="vehicle" default="standard_vtol"/>
+    <arg name="sdf" default=""/>
+    <arg name="fcu_url" default=""/>
+
+    <arg name="tgt_system" value="$(eval 1 + arg('ID'))"/>
+
+    <env name="PX4_SYS_AUTOSTART" value="1040" />
+    <env name="PX4_SIM_MODEL" value="gazebo-classic_standard_vtol" />
+    <env name="PX4_ESTIMATOR" value="ekf2" />
+
+    <node name="sitl_$(arg ID)" pkg="px4" type="px4" output="screen" 
+          args="$(env PX4_HOME)/build/px4_sitl_default/etc -s etc/init.d-posix/rcS -i $(arg ID) -w sitl_$(arg vehicle)_$(arg ID) -d"/>
+    
+    <node name="$(arg vehicle)_$(arg ID)_spawn" pkg="gazebo_ros" type="spawn_model" output="screen" 
+          args="-sdf -file $(arg sdf) -model $(arg vehicle)_$(arg ID) -x $(arg x) -y $(arg y) -z $(arg z)"/>
+    
+    <node pkg="mavros" type="mavros_node" name="mavros" required="true" output="screen">
+        <param name="fcu_url" value="$(arg fcu_url)" />
+        <param name="gcs_url" value="" />
+        
+        <param name="target_system_id" value="$(arg tgt_system)" />
+        <param name="target_component_id" value="1" />
+        
+        <rosparam command="load" file="$(find mavros)/launch/px4_pluginlists.yaml" />
+        <rosparam command="load" file="$(find mavros)/launch/px4_config.yaml" />
+        
+        <rosparam param="plugin_blacklist">['sys_time']</rosparam>
+        <param name="time/timesync_rate" value="0.0" />
+    </node>
+
+    <param name="/use_sim_time" value="true" />
+
+    <param name="/plane_$(arg ID)/gimbal/gimbal_description" textfile="$(find models)/urdf/gimbal.urdf" />
+    <param name="/plane_$(arg ID)/gimbal/robot_description" textfile="$(find models)/urdf/gimbal.urdf" />
+
+    <rosparam file="$(find models)/config/gimbal_control.yaml" command="load" ns="/plane_$(arg ID)/gimbal"/>
+    <node name="controller_spawner_$(arg ID)" pkg="controller_manager" type="spawner" respawn="false"
+          output="screen" ns="/plane_$(arg ID)/gimbal" args="joint_state_controller yaw_position_controller pitch_position_controller"/>
+</launch>

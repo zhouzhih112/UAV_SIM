@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>yolov11_ros</name>
+  <version>0.1.0</version>
+  <description>Ultralytics YOLO11 detection and tracking node for ROS Noetic.</description>
+
+  <maintainer email="lu@example.com">lu</maintainer>
+  <license>MIT</license>
+
+  <buildtool_depend>catkin</buildtool_depend>
+  <depend>cv_bridge</depend>
+  <depend>rospy</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>yolov11_ros_msgs</depend>
+
+  <export/>
+</package>

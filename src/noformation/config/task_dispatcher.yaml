@@ -1,0 +1,7 @@
+uav_count: 8
+bind_address: 0.0.0.0
+tcp_port: 15000
+frame_id: map
+enable_ros_ingress: true
+max_waypoints: 10000
+max_message_bytes: 4194304

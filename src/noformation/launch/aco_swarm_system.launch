@@ -1,0 +1,18 @@
+<launch>
+  <arg name="uav_count" default="8"/>
+  <arg name="tcp_port" default="15000"/>
+  <arg name="bind_address" default="0.0.0.0"/>
+  <arg name="start_agents" default="true"/>
+
+  <include file="$(find aco_swarm_bridge)/launch/task_dispatcher.launch">
+    <arg name="uav_count" value="$(arg uav_count)"/>
+    <arg name="tcp_port" value="$(arg tcp_port)"/>
+    <arg name="bind_address" value="$(arg bind_address)"/>
+  </include>
+
+  <group if="$(arg start_agents)">
+    <include file="$(find aco_swarm_bridge)/launch/aco_swarm_agents_8.launch">
+      <arg name="uav_count" value="$(arg uav_count)"/>
+    </include>
+  </group>
+</launch>

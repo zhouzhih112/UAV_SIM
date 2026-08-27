@@ -1,0 +1,11 @@
+<launch>
+    <arg name="world_path" default="/home/lu/catkin_ws/src/mrs_gazebo_common_resources/worlds/village_recon.sdf"/>
+    
+    <env name="GAZEBO_MODEL_PATH" value="${GAZEBO_MODEL_PATH}:$(find models)/models"/>
+
+    <include file="$(find gazebo_ros)/launch/empty_world.launch">
+        <arg name="world_name" value="$(arg world_path)"/>
+        <arg name="paused" value="false"/>
+        <arg name="gui" value="true"/>
+    </include>
+</launch>

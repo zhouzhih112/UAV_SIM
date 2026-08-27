@@ -1,0 +1,116 @@
+<launch>
+  <!-- Configurable 1..8 UAV PX4 SITL + MAVROS simulation. -->
+  <arg name="uav_count" default="8"/>
+  <arg name="px4_home" default="/home/lu/PX4-Autopilot"/>
+  <arg name="world_path"
+       default="/home/lu/catkin_ws/src/mrs_gazebo_common_resources/worlds/village_recon.sdf"/>
+  <arg name="gui" default="true"/>
+  <arg name="paused" default="false"/>
+  <arg name="spawn_spacing" default="10.0"/>
+  <arg name="px4_work_root" default="$(env HOME)/.ros/aco_swarm_px4"/>
+
+  <param name="/aco_swarm_spawn_spacing" value="$(arg spawn_spacing)"/>
+
+  <env name="PX4_HOME" value="$(arg px4_home)"/>
+  <env name="ACO_SWARM_PX4_WORK_ROOT" value="$(arg px4_work_root)"/>
+  <env name="GAZEBO_MODEL_PATH"
+       value="$(find models)/models:$(arg px4_home)/Tools/simulation/gazebo-classic/sitl_gazebo-classic/models:$(optenv GAZEBO_MODEL_PATH)"/>
+  <env name="GAZEBO_PLUGIN_PATH"
+       value="$(arg px4_home)/build/px4_sitl_default/build_gazebo-classic:$(optenv GAZEBO_PLUGIN_PATH)"/>
+  <env name="LD_LIBRARY_PATH"
+       value="$(arg px4_home)/build/px4_sitl_default/build_gazebo-classic:$(optenv LD_LIBRARY_PATH)"/>
+
+  <include file="$(find gazebo_ros)/launch/empty_world.launch">
+    <arg name="world_name" value="$(arg world_path)"/>
+    <arg name="paused" value="$(arg paused)"/>
+    <arg name="gui" value="$(arg gui)"/>
+  </include>
+
+  <group ns="plane_0" if="$(eval int(arg('uav_count')) > 0)">
+    <include file="$(find aco_swarm_bridge)/launch/aco_spawn_px4_vtol.launch">
+      <arg name="px4_root" value="$(arg px4_home)"/>
+      <arg name="ID" value="0"/>
+      <arg name="x" value="0"/><arg name="y" value="0"/><arg name="z" value="0.5"/>
+      <arg name="vehicle" value="standard_vtol"/>
+      <arg name="sdf" value="$(find models)/models/standard_vtol_gimbal/vtol_0.sdf"/>
+      <arg name="fcu_url" value="udp://:14540@localhost:14580"/>
+    </include>
+  </group>
+
+  <group ns="plane_1" if="$(eval int(arg('uav_count')) > 1)">
+    <include file="$(find aco_swarm_bridge)/launch/aco_spawn_px4_vtol.launch">
+      <arg name="px4_root" value="$(arg px4_home)"/>
+      <arg name="ID" value="1"/>
+      <arg name="x" value="0"/><arg name="y" value="$(eval float(arg('spawn_spacing')))"/><arg name="z" value="0.5"/>
+      <arg name="vehicle" value="standard_vtol"/>
+      <arg name="sdf" value="$(find models)/models/standard_vtol_gimbal/vtol_1.sdf"/>
+      <arg name="fcu_url" value="udp://:14541@localhost:14581"/>
+    </include>
+  </group>
+
+  <group ns="plane_2" if="$(eval int(arg('uav_count')) > 2)">
+    <include file="$(find aco_swarm_bridge)/launch/aco_spawn_px4_vtol.launch">
+      <arg name="px4_root" value="$(arg px4_home)"/>
+      <arg name="ID" value="2"/>
+      <arg name="x" value="0"/><arg name="y" value="$(eval -float(arg('spawn_spacing')))"/><arg name="z" value="0.5"/>
+      <arg name="vehicle" value="standard_vtol"/>
+      <arg name="sdf" value="$(find models)/models/standard_vtol_gimbal/vtol_2.sdf"/>
+      <arg name="fcu_url" value="udp://:14542@localhost:14582"/>
+    </include>
+  </group>
+
+  <group ns="plane_3" if="$(eval int(arg('uav_count')) > 3)">
+    <include file="$(find aco_swarm_bridge)/launch/aco_spawn_px4_vtol.launch">
+      <arg name="px4_root" value="$(arg px4_home)"/>
+      <arg name="ID" value="3"/>
+      <arg name="x" value="$(eval -float(arg('spawn_spacing')))"/><arg name="y" value="$(eval float(arg('spawn_spacing')))"/><arg name="z" value="0.5"/>
+      <arg name="vehicle" value="standard_vtol"/>
+      <arg name="sdf" value="$(find models)/models/standard_vtol_gimbal/vtol_3.sdf"/>
+      <arg name="fcu_url" value="udp://:14543@localhost:14583"/>
+    </include>
+  </group>
+
+  <group ns="plane_4" if="$(eval int(arg('uav_count')) > 4)">
+    <include file="$(find aco_swarm_bridge)/launch/aco_spawn_px4_vtol.launch">
+      <arg name="px4_root" value="$(arg px4_home)"/>
+      <arg name="ID" value="4"/>
+      <arg name="x" value="$(eval -float(arg('spawn_spacing')))"/><arg name="y" value="0"/><arg name="z" value="0.5"/>
+      <arg name="vehicle" value="standard_vtol"/>
+      <arg name="sdf" value="$(find models)/models/standard_vtol_gimbal/vtol_4.sdf"/>
+      <arg name="fcu_url" value="udp://:14544@localhost:14584"/>
+    </include>
+  </group>
+
+  <group ns="plane_5" if="$(eval int(arg('uav_count')) > 5)">
+    <include file="$(find aco_swarm_bridge)/launch/aco_spawn_px4_vtol.launch">
+      <arg name="px4_root" value="$(arg px4_home)"/>
+      <arg name="ID" value="5"/>
+      <arg name="x" value="$(eval -float(arg('spawn_spacing')))"/><arg name="y" value="$(eval -float(arg('spawn_spacing')))"/><arg name="z" value="0.5"/>
+      <arg name="vehicle" value="standard_vtol"/>
+      <arg name="sdf" value="$(find models)/models/standard_vtol_gimbal/vtol_5.sdf"/>
+      <arg name="fcu_url" value="udp://:14545@localhost:14585"/>
+    </include>
+  </group>
+
+  <group ns="plane_6" if="$(eval int(arg('uav_count')) > 6)">
+    <include file="$(find aco_swarm_bridge)/launch/aco_spawn_px4_vtol.launch">
+      <arg name="px4_root" value="$(arg px4_home)"/>
+      <arg name="ID" value="6"/>
+      <arg name="x" value="$(eval -2.0 * float(arg('spawn_spacing')))"/><arg name="y" value="0"/><arg name="z" value="0.5"/>
+      <arg name="vehicle" value="standard_vtol"/>
+      <arg name="sdf" value="$(find models)/models/standard_vtol_gimbal/vtol_6.sdf"/>
+      <arg name="fcu_url" value="udp://:14546@localhost:14586"/>
+    </include>
+  </group>
+
+  <group ns="plane_7" if="$(eval int(arg('uav_count')) > 7)">
+    <include file="$(find aco_swarm_bridge)/launch/aco_spawn_px4_vtol.launch">
+      <arg name="px4_root" value="$(arg px4_home)"/>
+      <arg name="ID" value="7"/>
+      <arg name="x" value="$(eval -2.0 * float(arg('spawn_spacing')))"/><arg name="y" value="$(eval float(arg('spawn_spacing')))"/><arg name="z" value="0.5"/>
+      <arg name="vehicle" value="standard_vtol"/>
+      <arg name="sdf" value="$(find models)/models/standard_vtol_gimbal/vtol_7.sdf"/>
+      <arg name="fcu_url" value="udp://:14547@localhost:14587"/>
+    </include>
+  </group>
+</launch>

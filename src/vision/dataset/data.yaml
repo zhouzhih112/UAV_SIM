@@ -1,0 +1,10 @@
+# 训练集和验证集图片的绝对路径
+train: /home/lu/catkin_ws/src/volans_vision/dataset/images/train
+val: /home/lu/catkin_ws/src/volans_vision/dataset/images/val
+
+# 类别总数 (number of classes)
+nc: 1
+
+# 类别名称列表 (严格按照你在 labelImg 里打标签时的名字和顺序)
+# 比如你要识别敌方车辆，标签叫 target_car，就填在这个列表里
+names: ['cube']

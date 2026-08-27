@@ -1,0 +1,16 @@
+<launch>
+  <arg name="excel_path" default="$(find uav_sim)/data/UAV_dataset_4uav_ros_vtol_combined.xlsx" />
+  <arg name="gazebo_gui" default="true" />
+  <arg name="paper_mode" default="true" />
+  <arg name="scenario" default="combined" />
+  <arg name="scenario_config" default="$(find uav_sim)/config/paper_scenarios.yaml" />
+  <arg name="model_profile" default="standard" />
+  <include file="$(find uav_sim)/launch/uav_excel_sim_gui.launch">
+    <arg name="excel_path" value="$(arg excel_path)" />
+    <arg name="gazebo_gui" value="$(arg gazebo_gui)" />
+    <arg name="paper_mode" value="$(arg paper_mode)" />
+    <arg name="scenario" value="$(arg scenario)" />
+    <arg name="scenario_config" value="$(arg scenario_config)" />
+    <arg name="model_profile" value="$(arg model_profile)" />
+  </include>
+</launch>

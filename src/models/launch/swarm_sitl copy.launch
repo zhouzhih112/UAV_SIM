@@ -1,0 +1,71 @@
+<launch>
+    <arg name="world_path" default="$(env PX4_HOME)/Tools/simulation/gazebo-classic/sitl_gazebo-classic/worlds/mcmillan_airfield.world"/>
+    
+    <env name="GAZEBO_MODEL_PATH" value="${GAZEBO_MODEL_PATH}:$(find models)/models"/>
+
+    <include file="$(find gazebo_ros)/launch/empty_world.launch">
+        <arg name="world_name" value="$(arg world_path)"/>
+        <arg name="paused" value="false"/>
+        <arg name="gui" value="true"/>
+    </include>
+
+    <group ns="plane_0">
+        <include file="$(find models)/launch/spawn_uav.launch">
+            <arg name="ID" value="0"/>
+            <arg name="x" value="0"/> <arg name="y" value="0"/> <arg name="z" value="0.5"/>
+            <arg name="vehicle" value="standard_vtol"/>
+            <arg name="sdf" value="$(find models)/models/standard_vtol_gimbal/vtol_0.sdf"/>
+            <arg name="fcu_url" value="udp://:14540@localhost:14580"/>
+        </include>
+    </group>
+
+    <group ns="plane_1">
+        <include file="$(find models)/launch/spawn_uav.launch">
+            <arg name="ID" value="1"/>
+            <arg name="x" value="-15"/> <arg name="y" value="15"/> <arg name="z" value="0.5"/>
+            <arg name="vehicle" value="standard_vtol"/>
+            <arg name="sdf" value="$(find models)/models/standard_vtol_gimbal/vtol_1.sdf"/>
+            <arg name="fcu_url" value="udp://:14541@localhost:14581"/>
+        </include>
+    </group>
+
+    <group ns="plane_2">
+        <include file="$(find models)/launch/spawn_uav.launch">
+            <arg name="ID" value="2"/>
+            <arg name="x" value="-15"/> <arg name="y" value="-15"/> <arg name="z" value="0.5"/>
+            <arg name="vehicle" value="standard_vtol"/>
+            <arg name="sdf" value="$(find models)/models/standard_vtol_gimbal/vtol_2.sdf"/>
+            <arg name="fcu_url" value="udp://:14542@localhost:14582"/>
+        </include>
+    </group>
+
+    <group ns="plane_3">
+        <include file="$(find models)/launch/spawn_uav.launch">
+            <arg name="ID" value="3"/>
+            <arg name="x" value="-30"/> <arg name="y" value="30"/> <arg name="z" value="0.5"/>
+            <arg name="vehicle" value="standard_vtol"/>
+            <arg name="sdf" value="$(find models)/models/standard_vtol_gimbal/vtol_3.sdf"/>
+            <arg name="fcu_url" value="udp://:14543@localhost:14583"/>
+        </include>
+    </group>
+
+    <group ns="plane_4">
+        <include file="$(find models)/launch/spawn_uav.launch">
+            <arg name="ID" value="4"/>
+            <arg name="x" value="-30"/> <arg name="y" value="0"/> <arg name="z" value="0.5"/>
+            <arg name="vehicle" value="standard_vtol"/>
+            <arg name="sdf" value="$(find models)/models/standard_vtol_gimbal/vtol_4.sdf"/>
+            <arg name="fcu_url" value="udp://:14544@localhost:14584"/>
+        </include>
+    </group>
+
+    <group ns="plane_5">
+        <include file="$(find models)/launch/spawn_uav.launch">
+            <arg name="ID" value="5"/>
+            <arg name="x" value="-30"/> <arg name="y" value="-30"/> <arg name="z" value="0.5"/>
+            <arg name="vehicle" value="standard_vtol"/>
+            <arg name="sdf" value="$(find models)/models/standard_vtol_gimbal/vtol_5.sdf"/>
+            <arg name="fcu_url" value="udp://:14545@localhost:14585"/>
+        </include>
+    </group>
+</launch>

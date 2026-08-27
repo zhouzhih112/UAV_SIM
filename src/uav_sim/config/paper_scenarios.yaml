@@ -1,0 +1,139 @@
+version: 1
+
+experiment:
+  name: four_vtol_resilient_formation_control
+  duration: 90.0
+  publish_rate: 200.0
+  controller_rate: 50.0
+  takeoff_height: 50.0
+  hover_settle_time: 3.0
+  # The 0-8 s C2 connector remains controlled and archived, while displayed
+  # curves and publication metrics start after this convergence segment.
+  evaluation_start_time: 8.0
+  minimum_reference_separation: 20.0
+
+# Only UAV2 and UAV3 receive an independent virtual-leader reference.  These
+# links are not remapped onto physical UAV-to-UAV links.
+leader_receivers: [uav2, uav3]
+
+scenarios:
+  nominal:
+    dos_enabled: false
+    faults_enabled: false
+  dos_only:
+    dos_enabled: true
+    faults_enabled: false
+  fault_only:
+    dos_enabled: false
+    faults_enabled: true
+  combined:
+    dos_enabled: true
+    faults_enabled: true
+
+# All event windows use [start, end): start is included and end is excluded.
+dos_events:
+  - {id: dos01_a41, source: uav4,   receiver: uav1, start: 10.0, end: 17.0}
+  - {id: dos02_a02, source: leader, receiver: uav2, start: 15.0, end: 22.0}
+  - {id: dos03_a13, source: uav1,   receiver: uav3, start: 20.0, end: 28.0}
+  - {id: dos04_a24, source: uav2,   receiver: uav4, start: 35.0, end: 42.0}
+  - {id: dos05_a31, source: uav3,   receiver: uav1, start: 40.0, end: 48.0}
+  - {id: dos06_a42, source: uav4,   receiver: uav2, start: 50.0, end: 57.0}
+  - {id: dos07_a03, source: leader, receiver: uav3, start: 65.0, end: 71.0}
+
+# Documented actuator model: u_fault = rho .* u + bias, where the three
+# channels are [T, psi2, psi3].  No UAV4 parameters were supplied, so UAV4 is
+# intentionally healthy instead of using invented values.
+fault_events:
+  - uav: uav1
+    start: 30.0
+    end: 90.0
+    rho: [0.9, 0.7, 0.8]
+    bias: [-0.15, -0.05, -0.25]
+  - uav: uav2
+    start: 45.0
+    end: 90.0
+    rho: [0.7, 0.9, 0.6]
+    bias: [-0.35, -0.10, -0.25]
+  - uav: uav3
+    start: 55.0
+    end: 90.0
+    rho: [0.8, 0.9, 0.7]
+    bias: [-0.30, -0.20, -0.15]
+
+recording:
+  compression: lz4
+  topics:
+    - /clock
+    - /uav_sim/experiment/status
+    - /uav_sim/experiment/scenario
+    - /uav_sim/experiment/run_id
+    - /uav_sim/experiment/event_state
+    - /uav_sim/experiment/complete
+    - /uav_sim/flight_phase
+    - /uav_sim/takeoff_progress
+    - /uav_sim/takeoff_complete
+    - /uav_sim/fixed_wing_ready
+    - /uav_sim/replay_active
+    - /uav_sim/sim_time
+    - /uav_sim/controller_mode
+    - /uav_sim/controller_status
+    - /uav_sim/link_status
+    - /uav_sim/leader_link_status
+    - /uav_sim/network/effective_link_status
+    - /uav_sim/network/effective_leader_link_status
+    - /uav1/reference
+    - /uav1/state
+    - /uav1/fault_flag
+    - /uav1/dos_flag
+    - /uav1/actual_state
+    - /uav1/reference_kinematics
+    - /uav1/control/nominal
+    - /uav1/control/precompensated
+    - /uav1/control/applied
+    - /uav2/reference
+    - /uav2/state
+    - /uav2/fault_flag
+    - /uav2/dos_flag
+    - /uav2/actual_state
+    - /uav2/reference_kinematics
+    - /uav2/control/nominal
+    - /uav2/control/precompensated
+    - /uav2/control/applied
+    - /uav3/reference
+    - /uav3/state
+    - /uav3/fault_flag
+    - /uav3/dos_flag
+    - /uav3/actual_state
+    - /uav3/reference_kinematics
+    - /uav3/control/nominal
+    - /uav3/control/precompensated
+    - /uav3/control/applied
+    - /uav4/reference
+    - /uav4/state
+    - /uav4/fault_flag
+    - /uav4/dos_flag
+    - /uav4/actual_state
+    - /uav4/reference_kinematics
+    - /uav4/control/nominal
+    - /uav4/control/precompensated
+    - /uav4/control/applied
+    - /plane_0/mavros/state
+    - /plane_0/mavros/extended_state
+    - /plane_0/mavros/local_position/pose
+    - /plane_0/mavros/local_position/velocity_local
+    - /plane_0/mavros/setpoint_raw/attitude
+    - /plane_1/mavros/state
+    - /plane_1/mavros/extended_state
+    - /plane_1/mavros/local_position/pose
+    - /plane_1/mavros/local_position/velocity_local
+    - /plane_1/mavros/setpoint_raw/attitude
+    - /plane_2/mavros/state
+    - /plane_2/mavros/extended_state
+    - /plane_2/mavros/local_position/pose
+    - /plane_2/mavros/local_position/velocity_local
+    - /plane_2/mavros/setpoint_raw/attitude
+    - /plane_3/mavros/state
+    - /plane_3/mavros/extended_state
+    - /plane_3/mavros/local_position/pose
+    - /plane_3/mavros/local_position/velocity_local
+    - /plane_3/mavros/setpoint_raw/attitude

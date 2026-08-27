@@ -1,0 +1,41 @@
+<launch>
+  <arg name="ID"/>
+  <arg name="x"/>
+  <arg name="y"/>
+  <arg name="z"/>
+  <arg name="sdf"/>
+  <arg name="fcu_url"/>
+  <arg name="px4_root"/>
+  <arg name="vehicle" default="standard_vtol"/>
+  <arg name="tgt_system" value="$(eval 1 + int(arg('ID')))"/>
+
+  <!-- The VTOL SDF embeds gazebo_ros_control for the camera gimbal. Gazebo
+       blocks model insertion until this URDF parameter exists. Controllers
+       are intentionally not started because ACO flight does not use them. -->
+  <param name="/plane_$(arg ID)/gimbal/gimbal_description"
+         textfile="$(find models)/urdf/gimbal.urdf"/>
+  <param name="/plane_$(arg ID)/gimbal/robot_description"
+         textfile="$(find models)/urdf/gimbal.urdf"/>
+
+  <node name="sitl_$(arg ID)" pkg="aco_swarm_bridge"
+        type="run_px4_sitl.py" output="screen" required="true"
+        args="$(arg px4_root) $(arg ID) $(arg vehicle)"/>
+
+  <node name="$(arg vehicle)_$(arg ID)_spawn" pkg="gazebo_ros"
+        type="spawn_model" output="screen"
+        args="-sdf -file $(arg sdf) -model $(arg vehicle)_$(arg ID) -x $(arg x) -y $(arg y) -z $(arg z)"/>
+
+  <node pkg="mavros" type="mavros_node" name="mavros"
+        required="true" output="screen">
+    <param name="fcu_url" value="$(arg fcu_url)"/>
+    <param name="gcs_url" value=""/>
+    <param name="target_system_id" value="$(arg tgt_system)"/>
+    <param name="target_component_id" value="1"/>
+    <rosparam command="load" file="$(find mavros)/launch/px4_pluginlists.yaml"/>
+    <rosparam command="load" file="$(find mavros)/launch/px4_config.yaml"/>
+    <rosparam param="plugin_blacklist">['sys_time']</rosparam>
+    <param name="time/timesync_rate" value="0.0"/>
+  </node>
+
+  <param name="/use_sim_time" value="true"/>
+</launch>

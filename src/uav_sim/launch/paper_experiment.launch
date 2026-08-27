@@ -1,0 +1,61 @@
+<launch>
+  <!-- Canonical, headless-by-default entry point for publication data. -->
+  <arg name="scenario_config" default="$(find uav_sim)/config/paper_scenarios.yaml" />
+  <arg name="scenario" default="combined" />
+  <arg name="controller_mode" default="2" />
+  <arg name="seed" default="1" />
+  <arg name="run_id" default="manual_run" />
+  <arg name="results_root" default="$(env HOME)/uav_sim_results" />
+  <arg name="excel_path" default="$(find uav_sim)/data/UAV_dataset_4uav_ros_vtol_combined.xlsx" />
+  <arg name="world_name" default="$(find uav_sim)/worlds/village_recon.sdf" />
+  <arg name="px4_root" default="$(env HOME)/PX4-Autopilot" />
+  <arg name="ground_z" default="0.0" />
+  <arg name="gazebo_gui" default="false" />
+  <arg name="record_bag" default="true" />
+  <arg name="archive_workbook" default="false" />
+  <arg name="update_rate" default="50.0" />
+  <arg name="gazebo_master_uri" default="http://127.0.0.1:11345" />
+  <arg name="px4_work_root" default="$(arg results_root)/$(arg run_id)/px4" />
+  <arg name="model_profile" default="standard" />
+
+  <param name="/use_sim_time" value="true" />
+  <rosparam command="load" file="$(arg scenario_config)" ns="/uav_sim/paper" />
+  <param name="/uav_sim/experiment/scenario" value="$(arg scenario)" />
+  <param name="/uav_sim/experiment/controller_mode" value="$(arg controller_mode)" />
+  <param name="/uav_sim/experiment/seed" value="$(arg seed)" />
+  <param name="/uav_sim/experiment/run_id" value="$(arg run_id)" />
+
+  <include file="$(find uav_sim)/launch/fixed_wing_backend.launch">
+    <arg name="world_name" value="$(arg world_name)" />
+    <arg name="px4_root" value="$(arg px4_root)" />
+    <arg name="excel_path" value="$(arg excel_path)" />
+    <arg name="ground_z" value="$(arg ground_z)" />
+    <arg name="gui" value="$(arg gazebo_gui)" />
+    <arg name="update_rate" value="$(arg update_rate)" />
+    <arg name="controller_mode" value="$(arg controller_mode)" />
+    <arg name="record_gazebo_actual" value="false" />
+    <arg name="seed" value="$(arg seed)" />
+    <arg name="px4_work_root" value="$(arg px4_work_root)" />
+    <arg name="gazebo_master_uri" value="$(arg gazebo_master_uri)" />
+    <arg name="model_profile" value="$(arg model_profile)" />
+  </include>
+
+  <!-- required=true intentionally terminates the full launch after a completed
+       or failed run, which lets the batch runner start from a clean ROS graph. -->
+  <node pkg="uav_sim" type="paper_experiment.py" name="paper_experiment"
+        output="screen" required="true">
+    <param name="scenario_config" value="$(arg scenario_config)" />
+    <param name="scenario_config_param" value="/uav_sim/paper" />
+    <param name="scenario" value="$(arg scenario)" />
+    <param name="controller_mode" value="$(arg controller_mode)" />
+    <param name="seed" value="$(arg seed)" />
+    <param name="run_id" value="$(arg run_id)" />
+    <param name="results_root" value="$(arg results_root)" />
+    <param name="excel_path" value="$(arg excel_path)" />
+    <param name="px4_root" value="$(arg px4_root)" />
+    <param name="px4_work_root" value="$(arg px4_work_root)" />
+    <param name="model_profile" value="$(arg model_profile)" />
+    <param name="record_bag" value="$(arg record_bag)" />
+    <param name="archive_workbook" value="$(arg archive_workbook)" />
+  </node>
+</launch>

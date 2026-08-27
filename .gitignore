@@ -1,0 +1,82 @@
+# ROS / catkin / colcon generated workspaces
+/build/
+/devel/
+/install/
+/build_isolated/
+/devel_isolated/
+/install_isolated/
+**/build/
+**/devel/
+**/install/
+**/log/
+**/CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+compile_commands.json
+/.catkin_workspace
+/.catkin_tools/
+/src/CMakeLists.txt
+
+# Python caches and virtual environments
+**/__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+
+# ROS / PX4 runtime data and logs
+*.log
+*.ulg
+*.bag
+*.bag.active
+dataman
+eeprom
+parameters.bson
+parameters_backup.bson
+**/rootfs/
+/tuning_results/
+
+# Generated binaries and object files
+*.o
+*.obj
+*.a
+*.so
+*.so.*
+*.out
+
+# Qt / QML generated and machine-local files
+*_autogen/
+moc_*.cpp
+qrc_*.cpp
+ui_*.h
+*.qmlc
+.qmake.stash
+*.pro.user
+*.user
+**/.qgc_source_overlay/
+
+# IDE, editor, and local assistant state
+.vscode/
+.idea/
+.claude/
+*.swp
+*.swo
+*~
+*.tmp
+
+# Large model artifacts, recordings, and archives
+*.weights
+*.onnx
+*.engine
+*.pt
+!src/yolov11_ros/weights/yolo11n.pt
+*.avi
+*.mp4
+*.zip
+*.tar.gz
+
+# Local backup snapshots
+/px4_compat_backup_20260714/
+/uav_sim_agent_handoff_*.sha256

@@ -1,0 +1,141 @@
+<?xml version="1.0"?>
+<robot name="fixed_wing_pod">
+
+  <link name="world"/>
+
+  <joint name="fixed_to_world" type="fixed">
+    <parent link="world"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 0.005" rpy="0 0 0"/>
+  </joint>
+
+  <link name="base_link">
+    <visual>
+      <geometry>
+        <cylinder radius="0.015" length="0.01"/>
+      </geometry>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <material name="red"><color rgba="0.8 0.0 0.0 1.0"/></material>
+    </visual>
+    <collision>
+      <geometry><cylinder radius="0.015" length="0.01"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="0.02"/>
+      <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0001"/>
+    </inertial>
+  </link>
+  <gazebo reference="base_link"><material>Gazebo/Red</material></gazebo>
+
+  <joint name="yaw_joint" type="revolute">
+    <parent link="base_link"/>
+    <child link="yaw_link"/>
+    <origin xyz="0 0 0.015" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/> 
+    <limit lower="-3.14" upper="3.14" effort="5.0" velocity="5.0"/>
+    <dynamics damping="0.05" friction="0.01"/>
+  </joint>
+
+  <link name="yaw_link">
+    <visual>
+      <geometry>
+        <sphere radius="0.015"/>
+      </geometry>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <material name="dark_grey"><color rgba="0.2 0.2 0.2 1.0"/></material>
+    </visual>
+    <collision>
+      <geometry><sphere radius="0.0145"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="0.01"/>
+      <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0001"/>
+    </inertial>
+  </link>
+  <gazebo reference="yaw_link"><material>Gazebo/DarkGrey</material></gazebo>
+
+  <joint name="pitch_joint" type="revolute">
+    <parent link="yaw_link"/>
+    <child link="pitch_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+    <axis xyz="0 -1 0"/>
+    <limit lower="-0.17" upper="1.57" effort="5.0" velocity="5.0"/>
+    <dynamics damping="0.05" friction="0.01"/>
+  </joint>
+
+  <link name="pitch_link">
+    <visual>
+      <geometry>
+        <cylinder radius="0.008" length="0.01"/>
+      </geometry>
+      <origin xyz="0.012 0 0" rpy="0 1.57 0"/>
+      <material name="black"><color rgba="0.0 0.0 0.0 1.0"/></material>
+    </visual>
+    <collision>
+      <geometry><cylinder radius="0.0075" length="0.01"/></geometry>
+      <origin xyz="0.012 0 0" rpy="0 1.57 0"/>
+    </collision>
+    <inertial>
+      <mass value="0.01"/>
+      <inertia ixx="0.0001" ixy="0" ixz="0" iyy="0.0001" iyz="0" izz="0.0001"/>
+    </inertial>
+  </link>
+  <gazebo reference="pitch_link"><material>Gazebo/Black</material></gazebo>
+
+  <joint name="camera_optical_joint" type="fixed">
+    <parent link="pitch_link"/>
+    <child link="camera_link_optical"/>
+    <origin xyz="0.02 0 0" rpy="-1.5708 0 -1.5708"/>
+  </joint>
+  <link name="camera_link_optical"/>
+
+  <transmission name="yaw_trans">
+    <type>transmission_interface/SimpleTransmission</type>
+    <joint name="yaw_joint">
+      <hardwareInterface>hardware_interface/EffortJointInterface</hardwareInterface>
+    </joint>
+    <actuator name="yaw_motor"><mechanicalReduction>1</mechanicalReduction></actuator>
+  </transmission>
+
+  <transmission name="pitch_trans">
+    <type>transmission_interface/SimpleTransmission</type>
+    <joint name="pitch_joint">
+      <hardwareInterface>hardware_interface/EffortJointInterface</hardwareInterface>
+    </joint>
+    <actuator name="pitch_motor"><mechanicalReduction>1</mechanicalReduction></actuator>
+  </transmission>
+
+  <gazebo>
+    <plugin name="gazebo_ros_control" filename="libgazebo_ros_control.so">
+      <robotNamespace>gimbal</robotNamespace>
+      <legacyModeNS>true</legacyModeNS>
+    </plugin>
+  </gazebo>
+
+  <gazebo reference="pitch_link">
+    <sensor type="depth" name="ground_cam">
+      <update_rate>30.0</update_rate>
+      <camera>
+        <horizontal_fov>1.3962634</horizontal_fov>
+        <image>
+          <width>640</width>
+          <height>480</height>
+          <format>R8G8B8</format>
+        </image>
+        <clip><near>0.02</near><far>3000</far></clip>
+      </camera>
+      <plugin name="camera_plugin" filename="libgazebo_ros_openni_kinect.so">
+        <baseline>0.2</baseline>
+        <alwaysOn>true</alwaysOn>
+        <updateRate>0.0</updateRate>
+        <cameraName>gimbal/camera</cameraName>
+        <imageTopicName>rgb/image_raw</imageTopicName>
+        <cameraInfoTopicName>rgb/camera_info</cameraInfoTopicName>
+        <depthImageTopicName>depth/image_raw</depthImageTopicName>
+        <pointCloudTopicName>depth/points</pointCloudTopicName>
+        <frameName>camera_link_optical</frameName>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+</robot>

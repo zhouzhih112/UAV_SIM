@@ -1,0 +1,19 @@
+<launch>
+  <arg name="excel_path" default="$(find uav_sim)/data/UAV_dataset_4uav_ros_vtol_combined.xlsx" />
+  <arg name="publish_rate" default="200.0" />
+  <arg name="loop_trajectory" default="false" />
+  <arg name="ground_z" default="1.0" />
+  <arg name="takeoff_height" default="50.0" />
+  <arg name="takeoff_duration" default="8.0" />
+  <arg name="motor_spool_duration" default="1.5" />
+
+  <node pkg="uav_sim" type="publish_trajectories.py" name="publish_trajectories" output="screen">
+    <param name="excel_path" value="$(arg excel_path)"/>
+    <param name="publish_rate" value="$(arg publish_rate)"/>
+    <param name="loop_trajectory" value="$(arg loop_trajectory)"/>
+    <param name="ground_z" value="$(arg ground_z)"/>
+    <param name="takeoff_height" value="$(arg takeoff_height)"/>
+    <param name="takeoff_duration" value="$(arg takeoff_duration)"/>
+    <param name="motor_spool_duration" value="$(arg motor_spool_duration)"/>
+  </node>
+</launch>

@@ -1,0 +1,45 @@
+<launch>
+  <arg name="uav_count" default="8"/>
+  <arg name="task_waypoint_tolerance" default="2.0"/>
+
+  <node pkg="aco_swarm_bridge" type="aco_swarm_agent_node"
+        name="aco_swarm_agent_0" output="screen" if="$(eval int(arg('uav_count')) > 0)">
+    <param name="uav_id" value="0"/><param name="uav_count" value="$(arg uav_count)"/>
+    <param name="task_waypoint_tolerance" value="$(arg task_waypoint_tolerance)"/>
+  </node>
+  <node pkg="aco_swarm_bridge" type="aco_swarm_agent_node"
+        name="aco_swarm_agent_1" output="screen" if="$(eval int(arg('uav_count')) > 1)">
+    <param name="uav_id" value="1"/><param name="uav_count" value="$(arg uav_count)"/>
+    <param name="task_waypoint_tolerance" value="$(arg task_waypoint_tolerance)"/>
+  </node>
+  <node pkg="aco_swarm_bridge" type="aco_swarm_agent_node"
+        name="aco_swarm_agent_2" output="screen" if="$(eval int(arg('uav_count')) > 2)">
+    <param name="uav_id" value="2"/><param name="uav_count" value="$(arg uav_count)"/>
+    <param name="task_waypoint_tolerance" value="$(arg task_waypoint_tolerance)"/>
+  </node>
+  <node pkg="aco_swarm_bridge" type="aco_swarm_agent_node"
+        name="aco_swarm_agent_3" output="screen" if="$(eval int(arg('uav_count')) > 3)">
+    <param name="uav_id" value="3"/><param name="uav_count" value="$(arg uav_count)"/>
+    <param name="task_waypoint_tolerance" value="$(arg task_waypoint_tolerance)"/>
+  </node>
+  <node pkg="aco_swarm_bridge" type="aco_swarm_agent_node"
+        name="aco_swarm_agent_4" output="screen" if="$(eval int(arg('uav_count')) > 4)">
+    <param name="uav_id" value="4"/><param name="uav_count" value="$(arg uav_count)"/>
+    <param name="task_waypoint_tolerance" value="$(arg task_waypoint_tolerance)"/>
+  </node>
+  <node pkg="aco_swarm_bridge" type="aco_swarm_agent_node"
+        name="aco_swarm_agent_5" output="screen" if="$(eval int(arg('uav_count')) > 5)">
+    <param name="uav_id" value="5"/><param name="uav_count" value="$(arg uav_count)"/>
+    <param name="task_waypoint_tolerance" value="$(arg task_waypoint_tolerance)"/>
+  </node>
+  <node pkg="aco_swarm_bridge" type="aco_swarm_agent_node"
+        name="aco_swarm_agent_6" output="screen" if="$(eval int(arg('uav_count')) > 6)">
+    <param name="uav_id" value="6"/><param name="uav_count" value="$(arg uav_count)"/>
+    <param name="task_waypoint_tolerance" value="$(arg task_waypoint_tolerance)"/>
+  </node>
+  <node pkg="aco_swarm_bridge" type="aco_swarm_agent_node"
+        name="aco_swarm_agent_7" output="screen" if="$(eval int(arg('uav_count')) > 7)">
+    <param name="uav_id" value="7"/><param name="uav_count" value="$(arg uav_count)"/>
+    <param name="task_waypoint_tolerance" value="$(arg task_waypoint_tolerance)"/>
+  </node>
+</launch>

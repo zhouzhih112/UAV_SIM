@@ -1,0 +1,28 @@
+<launch>
+  <!-- One-command entry point: Gazebo + configurable PX4/MAVROS + ACO bridge. -->
+  <arg name="uav_count" default="8"/>
+  <arg name="px4_home" default="/home/lu/PX4-Autopilot"/>
+  <arg name="world_path"
+       default="/home/lu/catkin_ws/src/mrs_gazebo_common_resources/worlds/village_recon.sdf"/>
+  <arg name="gui" default="true"/>
+  <arg name="spawn_spacing" default="10.0"/>
+  <arg name="px4_work_root" default="$(env HOME)/.ros/aco_swarm_px4"/>
+  <arg name="tcp_port" default="15000"/>
+  <arg name="bind_address" default="0.0.0.0"/>
+
+  <include file="$(find aco_swarm_bridge)/launch/aco_swarm_sitl_8.launch">
+    <arg name="uav_count" value="$(arg uav_count)"/>
+    <arg name="px4_home" value="$(arg px4_home)"/>
+    <arg name="world_path" value="$(arg world_path)"/>
+    <arg name="gui" value="$(arg gui)"/>
+    <arg name="spawn_spacing" value="$(arg spawn_spacing)"/>
+    <arg name="px4_work_root" value="$(arg px4_work_root)"/>
+  </include>
+
+  <include file="$(find aco_swarm_bridge)/launch/aco_swarm_system.launch">
+    <arg name="uav_count" value="$(arg uav_count)"/>
+    <arg name="tcp_port" value="$(arg tcp_port)"/>
+    <arg name="bind_address" value="$(arg bind_address)"/>
+    <arg name="start_agents" value="true"/>
+  </include>
+</launch>

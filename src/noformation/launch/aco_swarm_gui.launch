@@ -1,0 +1,4 @@
+<launch>
+  <node pkg="aco_swarm_bridge" type="aco_swarm_gui.py"
+        name="aco_swarm_gui" output="screen" required="true"/>
+</launch>

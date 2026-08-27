@@ -1,0 +1,7 @@
+# Isolated GUI runtime for ROS Noetic (Python 3.8).
+# Keep OpenCV headless so it cannot load a second copy of Qt into the GCS.
+PyQt5==5.15.2
+PyQt5-Qt5==5.15.2
+PyQt5-sip==12.15.0
+numpy==1.24.4
+opencv-python-headless==4.11.0.86
