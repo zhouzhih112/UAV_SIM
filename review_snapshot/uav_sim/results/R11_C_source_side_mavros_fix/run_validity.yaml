@@ -1,0 +1,53 @@
+overall_pass: false
+runs:
+  Baseline_K:
+    valid: true
+    path: /home/lu/uav_sim_results/R11_C_source_side_mavros_fix_20260912/baseline_K
+    scenario: nominal
+    seed: 11
+    success: true
+    approach_abort: false
+    dos_enabled: false
+    faults_enabled: false
+    lstm_enabled: false
+    source_mode: 'OFF'
+    formal_written_samples: [4500, 4500, 4500, 4500]
+  Fixed_K:
+    valid: true
+    path: /home/lu/uav_sim_results/R11_C_source_side_mavros_fix_20260912/fixed_K
+    scenario: nominal
+    seed: 11
+    success: true
+    approach_abort: false
+    dos_enabled: false
+    faults_enabled: false
+    lstm_enabled: false
+    source_mode: SOURCE_SIDE_FIXED
+    formal_written_samples: [4500, 4500, 4500, 4500]
+  Baseline_L:
+    valid: true
+    path: /home/lu/uav_sim_results/R11_C_source_side_mavros_fix_20260912/baseline_L
+    scenario: nominal
+    seed: 12
+    success: true
+    approach_abort: false
+    dos_enabled: false
+    faults_enabled: false
+    lstm_enabled: false
+    source_mode: 'OFF'
+    formal_written_samples: [4500, 4500, 4500, 4500]
+  Fixed_L:
+    valid: true
+    path: /home/lu/uav_sim_results/R11_C_source_side_mavros_fix_20260912/fixed_L
+    scenario: nominal
+    seed: 12
+    success: true
+    approach_abort: false
+    dos_enabled: false
+    faults_enabled: false
+    lstm_enabled: false
+    source_mode: SOURCE_SIDE_FIXED
+    formal_written_samples: [4500, 4500, 4500, 4500]
+window_s:
+- 8.0
+- 90.0

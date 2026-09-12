@@ -78,7 +78,13 @@ def controller_timing(run, begin, end):
     for uav in UAVS:
         selected = [r for r in rows if int(common.f(r, "uav_id", -1)) == uav
                     and begin <= common.f(r, "controller_time") - run["start_ros"] <= end]
-        times = np.unique(common.finite([common.f(r, "controller_time") for r in selected]))
+        # Gate 2 is the effective control-law update rate, not the ROS timer
+        # callback rate.  A held command is therefore excluded here and is
+        # accounted for separately by hold_fraction.
+        times = np.unique(common.finite([
+            common.f(r, "controller_time") for r in selected
+            if common.f(r, "control_updated", 0) > 0.5
+        ]))
         rate = ((len(times) - 1) / (times[-1] - times[0])) if len(times) > 1 else np.nan
         updated = common.finite([common.f(r, "control_updated") for r in selected])
         age = common.finite([common.f(r, "state_age_ms") for r in selected
@@ -106,9 +112,14 @@ def tracking(run, begin, end):
         "speed_rmse": "speed_error",
     }
     result = {}
-    for name, field in fields.items():
-        values = [common.f(r, field) for r in rows if begin <= common.f(r, "mission_time") <= end]
-        result[name] = common.rms(values)
+    for uav in UAVS:
+        selected = [r for r in rows
+                    if int(common.f(r, "uav_id", -1)) == uav
+                    and begin <= common.f(r, "mission_time") <= end]
+        result[uav] = {
+            name: common.rms([common.f(r, field) for r in selected])
+            for name, field in fields.items()
+        }
     return result
 
 
@@ -116,7 +127,7 @@ def run_metrics(run, begin, end):
     spectra = {"raw": [], "relative": [], "formation": []}
     low = {"position": [], "relative": [], "formation": []}
     formation_rmse, formation_max = [], []
-    rho = []
+    rho, source_rates = [], []
     for uav in UAVS:
         ft, fv = common.formation_series(run, uav, begin, end)
         formation_rmse.append(common.rms(fv))
@@ -132,12 +143,17 @@ def run_metrics(run, begin, end):
             low["position"].append(low_band_energy(rt, rv, begin, end))
             low["relative"].append(low_band_energy(qt, qv, begin, end))
             rho.append(alternating_rho(run, uav, axis, begin, end))
+        source_t, _source_x = source_series(run, uav, "x", begin, end)
+        source_dt = np.diff(common.finite(source_t))
+        source_rates.append((1.0 / np.mean(source_dt[source_dt > 1e-6]))
+                            if np.any(source_dt > 1e-6) else np.nan)
     return {
         "spectra": {k: float(np.nanmedian(v)) for k, v in spectra.items()},
         "low": {k: float(np.nansum(v)) for k, v in low.items()},
         "formation_rmse": formation_rmse,
         "formation_max": formation_max,
         "alternating_rho": float(np.nanmax(np.abs(rho))),
+        "source_rate_hz": float(np.nanmin(source_rates)),
         "timing": controller_timing(run, begin, end),
         "tracking": tracking(run, begin, end),
     }
@@ -145,7 +161,7 @@ def run_metrics(run, begin, end):
 
 def write_csv(path, header, rows):
     with open(path, "w", newline="", encoding="utf-8") as stream:
-        writer = csv.writer(stream)
+        writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(header)
         writer.writerows(rows)
 
@@ -189,11 +205,15 @@ def plot_alternation(runs, out_dir, begin, end):
         t, residual = source_residual(run, 1, "x", begin, end)
         if len(t):
             mask = (t >= begin + 20.0) & (t <= begin + 22.0)
-            indices = np.arange(np.count_nonzero(mask))
-            ax.plot(indices[::2], residual[mask][::2], "o-", ms=2, lw=.7, label="sample k (even)")
-            ax.plot(indices[1::2], residual[mask][1::2], "o-", ms=2, lw=.7, label="sample k+1 (odd)")
-            ax.plot(indices, residual[mask] * np.where(indices % 2 == 0, 1, -1), lw=.8,
-                    label="alternating residual")
+            window = residual[mask]
+            pair_count = len(window) // 2
+            pair_index = np.arange(pair_count)
+            even = window[:2 * pair_count:2]
+            odd = window[1:2 * pair_count:2]
+            ax.plot(pair_index, even, "o-", ms=2, lw=.7, label="sample k (even)")
+            ax.plot(pair_index, odd, "o-", ms=2, lw=.7, label="sample k+1 (odd)")
+            ax.plot(pair_index, 0.5 * (even - odd), lw=.9,
+                    label="alternating half-difference")
         ax.set_title(label + " UAV1 x")
         ax.set_xlabel("source sample index")
         ax.set_ylabel("MAVROS - PX4 [m]")
@@ -205,11 +225,42 @@ def plot_alternation(runs, out_dir, begin, end):
 
 
 def plot_formation(runs, out_dir, begin, end):
-    common.plot_formation_time(runs, out_dir, begin, end)
-    common.plot_spectrum(runs, out_dir, begin, end, "relative",
-                         "ab_relative_position_spectrum.png", "amplitude [m]")
-    common.plot_spectrum(runs, out_dir, begin, end, "formation",
-                         "ab_formation_spectrum.png", "amplitude [m]")
+    fig, axes = plt.subplots(4, 1, figsize=(13, 9), sharex=True)
+    for label, run in runs:
+        for i, uav in enumerate(UAVS):
+            t, v = common.formation_series(run, uav, begin, end)
+            axes[i].plot(t, v, lw=.65, label=label)
+            axes[i].set_ylabel("UAV%d [m]" % uav)
+            axes[i].grid(alpha=.25)
+    axes[0].legend(fontsize=8); axes[-1].set_xlabel("mission time [s]")
+    fig.suptitle("R11-C formation-error time series")
+    fig.tight_layout(); fig.savefig(os.path.join(out_dir, "ab_formation_time_series.png"), dpi=150); plt.close(fig)
+
+    fig, axes = plt.subplots(4, 3, figsize=(15, 11), sharex=True)
+    for label, run in runs:
+        for i, uav in enumerate(UAVS):
+            for j, axis in enumerate(AXES):
+                t, v = common.relative_series(run, uav, axis, begin, end)
+                freq, spec, _g, _s = common.spectrum(t, v, begin, end)
+                axes[i, j].plot(freq, spec, lw=.7, label=label)
+                axes[i, j].axvspan(24, 26, color="#d55e00", alpha=.12)
+                axes[i, j].set_xlim(0, 50); axes[i, j].grid(alpha=.25)
+                axes[i, j].set_title("UAV%d %s" % (uav, axis))
+    axes[0, 0].legend(fontsize=8); fig.suptitle("R11-C relative-position spectrum")
+    fig.tight_layout(); fig.savefig(os.path.join(out_dir, "ab_relative_position_spectrum.png"), dpi=150); plt.close(fig)
+
+    fig, axes = plt.subplots(4, 1, figsize=(13, 9), sharex=True)
+    for label, run in runs:
+        for i, uav in enumerate(UAVS):
+            t, v = common.formation_series(run, uav, begin, end)
+            freq, spec, _g, _s = common.spectrum(t, v, begin, end)
+            axes[i].plot(freq, spec, lw=.75, label=label)
+            axes[i].axvspan(24, 26, color="#d55e00", alpha=.12)
+            axes[i].set_xlim(0, 50); axes[i].grid(alpha=.25)
+            axes[i].set_ylabel("UAV%d [m]" % uav)
+    axes[0].legend(fontsize=8); axes[-1].set_xlabel("frequency [Hz]")
+    fig.suptitle("R11-C formation-error spectrum")
+    fig.tight_layout(); fig.savefig(os.path.join(out_dir, "ab_formation_spectrum.png"), dpi=150); plt.close(fig)
 
 
 def plot_timing_tracking(runs, metrics, out_dir, begin, end):
@@ -217,11 +268,13 @@ def plot_timing_tracking(runs, metrics, out_dir, begin, end):
     for label, run in runs:
         rows = common.read_csv(os.path.join(run["path"], "timing", "timing_diagnostics.csv"))
         t = [common.f(r, "controller_time") - run["start_ros"] for r in rows
-             if int(common.f(r, "uav_id", -1)) == 1]
+             if int(common.f(r, "uav_id", -1)) == 1
+             and common.f(r, "control_updated", 0) > 0.5]
         dt = np.diff(common.finite(t)) * 1000.0
         axes[0].plot(t[1:1 + len(dt)], dt, lw=.6, label=label)
         age = [common.f(r, "state_age_ms") for r in rows
-               if int(common.f(r, "uav_id", -1)) == 1]
+               if int(common.f(r, "uav_id", -1)) == 1
+               and common.f(r, "control_updated", 0) > 0.5]
         axes[1].plot(t[:len(age)], age, lw=.6, label=label)
     axes[0].set_ylabel("controller period [ms]")
     axes[1].set_ylabel("state age [ms]")
@@ -238,7 +291,9 @@ def plot_timing_tracking(runs, metrics, out_dir, begin, end):
     x = np.arange(len(names)); width = .18
     fig, ax = plt.subplots(figsize=(11, 5))
     for i, (label, _run) in enumerate(runs):
-        ax.bar(x + (i - 1.5) * width, [metrics[label]["tracking"][n] for n in names], width, label=label)
+        values = [np.mean([metrics[label]["tracking"][u][n] for u in UAVS])
+                  for n in names]
+        ax.bar(x + (i - 1.5) * width, values, width, label=label)
     ax.set_xticks(x); ax.set_xticklabels(names); ax.grid(axis="y", alpha=.25); ax.legend()
     fig.tight_layout(); fig.savefig(os.path.join(out_dir, "ab_tracking_metrics.png"), dpi=150); plt.close(fig)
 
@@ -250,7 +305,7 @@ def analyze(args):
             ("Baseline_L", common.load_run(args.baseline_l)),
             ("Fixed_L", common.load_run(args.fixed_l))]
     metrics = {label: run_metrics(run, args.begin, args.end) for label, run in runs}
-    validity = {}
+    validity, validity_detail = {}, {}
     for label, run in runs:
         manifest = run["manifest"]
         expected_mode = "SOURCE_SIDE_FIXED" if label.startswith("Fixed") else "OFF"
@@ -263,20 +318,35 @@ def analyze(args):
                                and manifest.get("lstm_enabled") is False
                                and manifest.get("r11c_state_source_mode") == expected_mode
                                and len(complete) == 4 and min(complete) >= 4500)
+        validity_detail[label] = {
+            "valid": validity[label],
+            "path": run["path"],
+            "scenario": manifest.get("scenario"),
+            "seed": manifest.get("gazebo_seed"),
+            "success": manifest.get("success"),
+            "approach_abort": manifest.get("approach_abort"),
+            "dos_enabled": manifest.get("dos_enabled"),
+            "faults_enabled": manifest.get("faults_enabled"),
+            "lstm_enabled": manifest.get("lstm_enabled"),
+            "source_mode": manifest.get("r11c_state_source_mode"),
+            "formal_written_samples": complete,
+        }
 
     spectrum_rows, timing_rows, tracking_rows, gate_rows = [], [], [], []
     for label, _run in runs:
         m = metrics[label]
         spectrum_rows.append([label, m["spectra"]["raw"], m["spectra"]["relative"],
                               m["spectra"]["formation"], m["low"]["position"],
-                              m["low"]["relative"], m["low"]["formation"], m["alternating_rho"]])
+                              m["low"]["relative"], m["low"]["formation"],
+                              m["alternating_rho"], m["source_rate_hz"]])
         t = m["timing"]
         timing_rows.append([label, validity[label], t["rate_min_hz"], t["hold_fraction"],
                             t["age_mean_ms"], t["age_p95_ms"], t["age_p99_ms"]])
-        tracking_rows.append(
-            [label] + [m["tracking"][k] for k in
-                       ("heading_rmse", "bank_rmse", "speed_rmse")]
-        )
+        for uav in UAVS:
+            tracking_rows.append(
+                [label, uav] + [m["tracking"][uav][k] for k in
+                                ("heading_rmse", "bank_rmse", "speed_rmse")]
+            )
 
     all_pass = True
     pair_reports = []
@@ -291,8 +361,11 @@ def analyze(args):
         max_ratios = [ratio(q["formation_max"][i], b["formation_max"][i]) for i in range(4)]
         max_ratio = float(np.nanmax(max_ratios))
         low_ratios = [ratio(q["low"][k], b["low"][k]) for k in ("position", "relative", "formation")]
-        tracking_ratios = [ratio(q["tracking"][k], b["tracking"][k]) for k in
-                           ("heading_rmse", "bank_rmse", "speed_rmse")]
+        tracking_ratios = {
+            key: [ratio(q["tracking"][uav][key], b["tracking"][uav][key])
+                  for uav in UAVS]
+            for key in ("heading_rmse", "bank_rmse", "speed_rmse")
+        }
         hold_delta_pp = 100.0 * (q["timing"]["hold_fraction"] - b["timing"]["hold_fraction"])
         passed = bool(validity[base] and validity[fixed]
                       and age_delta[0] <= .5 and age_delta[1] <= 1.0 and age_delta[2] <= 1.0
@@ -301,7 +374,8 @@ def analyze(args):
                       and q["alternating_rho"] < .10
                       and max(rmse_ratio) <= 1.05 and fleet_ratio <= 1.02 and max_ratio <= 1.05
                       and all(.97 <= v <= 1.03 for v in low_ratios)
-                      and all(v <= 1.05 for v in tracking_ratios))
+                      and all(v <= 1.05 for values in tracking_ratios.values()
+                              for v in values))
         all_pass = all_pass and passed
         gate_rows.append([base + "_vs_" + fixed] + age_delta + [q["timing"]["rate_min_hz"],
                          raw_red, rel_red, form_red, q["alternating_rho"]] + rmse_ratio
@@ -312,11 +386,12 @@ def analyze(args):
 
     write_csv(os.path.join(args.out_dir, "ab_spectrum_summary.csv"),
               ["run", "raw_amp_24_26", "relative_amp_24_26", "formation_amp_24_26",
-               "position_energy_0_5", "relative_energy_0_5", "formation_energy_0_5", "alternating_rho"], spectrum_rows)
+               "position_energy_0_5", "relative_energy_0_5", "formation_energy_0_5",
+               "alternating_rho", "source_rate_hz_min"], spectrum_rows)
     write_csv(os.path.join(args.out_dir, "ab_timing_summary.csv"),
               ["run", "valid", "controller_rate_min_hz", "hold_fraction", "age_mean_ms", "age_p95_ms", "age_p99_ms"], timing_rows)
     write_csv(os.path.join(args.out_dir, "ab_tracking_summary.csv"),
-              ["run", "heading_rmse", "bank_rmse", "speed_rmse"], tracking_rows)
+              ["run", "uav_id", "heading_rmse", "bank_rmse", "speed_rmse"], tracking_rows)
     write_csv(os.path.join(args.out_dir, "r11c_gate_summary.csv"),
               ["pair", "age_mean_delta_ms", "age_p95_delta_ms", "age_p99_delta_ms",
                "controller_rate_min_hz", "raw_25hz_reduction", "relative_25hz_reduction",
@@ -342,17 +417,21 @@ def analyze(args):
                    "- controller min rate: %.4f Hz; hold degradation: %.3f pp" % (tm_f["rate_min_hz"], hold_pp),
                    "- raw / relative / formation 24-26 Hz reduction: %.2f%% / %.2f%% / %.2f%%" % (100*raw_red, 100*rel_red, 100*form_red),
                    "- alternating |rho|: baseline %.5f -> fixed %.5f" % (metrics[base]["alternating_rho"], metrics[fixed]["alternating_rho"]),
+                   "- measured MAVROS source rate min: %.3f -> %.3f Hz" %
+                   (metrics[base]["source_rate_hz"], metrics[fixed]["source_rate_hz"]),
                    "- per-UAV formation RMSE ratios: " + ", ".join("%.4f" % v for v in rr),
                    "- fleet mean RMSE ratio: %.4f; max-error ratio: %.4f" % (fleet, mx),
                    "- 0-5 Hz position/relative/formation energy ratios: " + ", ".join("%.4f" % v for v in low_r),
-                   "- heading/bank/speed RMSE ratios: " + ", ".join("%.4f" % v for v in track_r),
+                   "- heading/bank/speed worst per-UAV RMSE ratios: " + ", ".join(
+                       "%.4f" % max(track_r[k]) for k in
+                       ("heading_rmse", "bank_rmse", "speed_rmse")),
                    "- pair gate: **%s**" % ("PASS" if passed else "FAIL"), ""]
     report += ["## Final gate", "", "**%s**" %
                ("PASS — source-side fix demonstrated" if all_pass else "FAIL — source-side fix not demonstrated")]
     with open(os.path.join(args.out_dir, "REPORT.md"), "w", encoding="utf-8") as stream:
         stream.write("\n".join(report) + "\n")
     with open(os.path.join(args.out_dir, "run_validity.yaml"), "w", encoding="utf-8") as stream:
-        yaml.safe_dump({"overall_pass": all_pass, "runs": validity,
+        yaml.safe_dump({"overall_pass": all_pass, "runs": validity_detail,
                         "window_s": [args.begin, args.end]}, stream, sort_keys=False)
 
 

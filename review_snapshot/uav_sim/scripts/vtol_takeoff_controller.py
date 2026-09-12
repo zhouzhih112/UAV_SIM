@@ -68,6 +68,33 @@ class VtolTakeoffController:
             "~state_feedback_rate", 50.0))))
         if self.state_feedback_rate <= 0:
             raise ValueError("~state_feedback_rate must be positive")
+        # R11-C changes only the PX4 -> MAVLink source cadence.  OFF retains
+        # the established 50 Hz request exactly.  SOURCE_SIDE_FIXED requests
+        # LOCAL_POSITION_NED at the native ~125 Hz vehicle_local_position
+        # cadence so PX4 no longer performs the 125 -> 50 Hz 2/3-tick sample
+        # selection that produced the Nyquist alternating residual.  The
+        # controller remains an atomic latest-fresh 50 Hz consumer.
+        self.r11c_state_source_mode = str(rospy.get_param(
+            "~r11c_state_source_mode", "OFF")).strip().upper()
+        if self.r11c_state_source_mode not in (
+                "OFF", "SOURCE_SIDE_FIXED", "HIGH_RATE_DIRECT"):
+            raise ValueError(
+                "~r11c_state_source_mode must be OFF, SOURCE_SIDE_FIXED, "
+                "or HIGH_RATE_DIRECT")
+        if self.r11c_state_source_mode == "HIGH_RATE_DIRECT":
+            raise ValueError(
+                "R11-C HIGH_RATE_DIRECT is unavailable in this runtime; use "
+                "SOURCE_SIDE_FIXED for the PX4 MAVLink source-cadence fix")
+        self.r11c_source_feedback_rate = int(round(float(rospy.get_param(
+            "~r11c_source_feedback_rate", 125.0))))
+        if not 50 <= self.r11c_source_feedback_rate <= 200:
+            raise ValueError(
+                "~r11c_source_feedback_rate must be within [50, 200] Hz")
+        self.local_position_feedback_rate = (
+            self.r11c_source_feedback_rate
+            if self.r11c_state_source_mode == "SOURCE_SIDE_FIXED"
+            else self.state_feedback_rate
+        )
         self.replay_active = False
         self.fixed_wing_ready = False
         self.flight_phase = "idle"
@@ -558,7 +585,7 @@ class VtolTakeoffController:
             command=511,
             confirmation=0,
             param1=32.0,
-            param2=1.0e6 / self.state_feedback_rate,
+            param2=1.0e6 / self.local_position_feedback_rate,
             param3=0.0,
             param4=0.0,
             param5=0.0,
@@ -569,8 +596,10 @@ class VtolTakeoffController:
         if accepted:
             rospy.loginfo(
                 "Frequency synchronization fix: plane_%d "
-                "LOCAL_POSITION_NED interval requested at %d Hz",
-                index, self.state_feedback_rate,
+                "LOCAL_POSITION_NED interval requested at %d Hz "
+                "(R11-C source mode=%s; controller remains 50 Hz)",
+                index, self.local_position_feedback_rate,
+                self.r11c_state_source_mode,
             )
         else:
             rospy.logwarn(
