@@ -19,6 +19,7 @@
   <arg name="r10_diagnostics_enabled" default="false" />
   <arg name="r10_2_diagnostics_enabled" default="false" />
   <arg name="r11_diagnostics_enabled" default="false" />
+  <arg name="r11e_ingress_enabled" default="false" />
   <arg name="r11_state_fix_mode" default="OFF" />
   <arg name="r11_state_resample_delay" default="0.009" />
   <arg name="r11_state_history_size" default="4" />
@@ -88,6 +89,7 @@
     <arg name="r10_diagnostics_enabled" value="$(arg r10_diagnostics_enabled)" />
     <arg name="r10_2_diagnostics_enabled" value="$(arg r10_2_diagnostics_enabled)" />
     <arg name="r11_diagnostics_enabled" value="$(arg r11_diagnostics_enabled)" />
+    <arg name="r11e_ingress_enabled" value="$(arg r11e_ingress_enabled)" />
     <arg name="r11_state_fix_mode" value="$(arg r11_state_fix_mode)" />
     <arg name="r11_state_resample_delay" value="$(arg r11_state_resample_delay)" />
     <arg name="r11_state_history_size" value="$(arg r11_state_history_size)" />
@@ -148,6 +150,7 @@
     <param name="archive_workbook" value="$(arg archive_workbook)" />
     <param name="run_duration" value="$(arg run_duration)" />
     <param name="r11d_state_consumption_mode" value="$(arg r11d_state_consumption_mode)" />
+    <param name="r11e_ingress_enabled" value="$(arg r11e_ingress_enabled)" />
     <param name="transition_timeout" value="240.0" />
     <param name="attitude_id_config" value="$(arg attitude_id_config)" />
     <param name="attitude_id_excitation_enabled" value="$(arg attitude_id_excitation_enabled)" />

@@ -182,7 +182,9 @@ catkin_install_python(PROGRAMS
   scripts/analyze_r11_b_mavros_nyquist.py
   scripts/analyze_r11_c_source_fix.py
   scripts/analyze_r11_d_decoupled_state.py
+  scripts/analyze_r11e_ingress.py
   scripts/record_raw_state_chain_r11.py
+  scripts/record_ingress_pipeline_r11e.py
   scripts/plot_state_chain_v6.py
   scripts/plot_formation_error_v6.py
   scripts/dt_lstm_ros_controller.py

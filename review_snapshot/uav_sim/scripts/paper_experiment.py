@@ -686,6 +686,8 @@ class PaperExperiment:
                 "~r11d_state_consumption_mode",
                 "LEGACY_FRESH_SEQ_GATE",
             )).strip().upper(),
+            "r11e_ingress_enabled": bool(rospy.get_param(
+                "~r11e_ingress_enabled", False)),
             "evaluation_start_time_s": self.evaluation_start_time,
             "gazebo_seed": self.seed,
             "started_utc": self.run_started_utc.isoformat(),

@@ -112,6 +112,12 @@ R11D_HOLD_REASONS = (
 R11D_HOLD_REASON_CODES = {
     reason: index for index, reason in enumerate(R11D_HOLD_REASONS)
 }
+R11E_INGRESS_COLUMNS = (
+    "uav_id", "callback_enter_time", "callback_exit_time",
+    "callback_enter_seq", "source_stamp", "receive_time",
+    "callback_enter_dt_ms", "source_dt_ms", "callback_exec_ms",
+    "snapshot_commit_time", "snapshot_seq", "snapshot_committed",
+)
 R11_STATE_RESAMPLE_COLUMNS = (
     "ros_time", "experiment_time", "uav_id", "mode",
     "raw_snapshot_seq", "raw_source_stamp", "resampled_source_stamp",
@@ -457,6 +463,11 @@ class ResilientTrajectoryController:
             raise ValueError(
                 "~r11d_state_consumption_mode must be "
                 "LEGACY_FRESH_SEQ_GATE or LATEST_VALID_SNAPSHOT")
+        # R11-E ingress tracing is memory-only during flight.  The complete
+        # callback trace is flushed once at shutdown, so it cannot introduce
+        # synchronous disk IO into the odometry callback.
+        self.r11e_ingress_enabled = bool(rospy.get_param(
+            "~r11e_ingress_enabled", False))
         self.r11_state_resample_delay = float(rospy.get_param(
             "~r11_state_resample_delay", 0.009))
         self.r11_state_history_size = int(rospy.get_param(
@@ -499,6 +510,7 @@ class ResilientTrajectoryController:
         self.last_odom_callback_enter_ros = [None] * len(UAV_NAMES)
         self.last_odom_callback_exit_ros = [None] * len(UAV_NAMES)
         self.last_odom_callback_source_stamp = [None] * len(UAV_NAMES)
+        self.last_odom_callback_seq = [None] * len(UAV_NAMES)
         self.last_odom_msg_dt = [None] * len(UAV_NAMES)
         self.last_odom_callback_dt = [None] * len(UAV_NAMES)
         self.last_odom_callback_latency_ms = [None] * len(UAV_NAMES)
@@ -506,6 +518,7 @@ class ResilientTrajectoryController:
         self.callback_period_samples = [[] for _ in UAV_NAMES]
         self.callback_exec_samples = [[] for _ in UAV_NAMES]
         self.callback_latency_samples = [[] for _ in UAV_NAMES]
+        self.r11e_ingress_rows = []
         self.controller_exec_samples = [[] for _ in UAV_NAMES]
         self.controller_total_exec_samples = []
         self.timing_rows = []
@@ -1317,6 +1330,8 @@ class ResilientTrajectoryController:
             self.r11d_state_consumption_mode, self.state_alignment_max_age,
             self.state_alignment_max_age,
         )
+        rospy.loginfo("R11-E ingress trace=%s (memory-only until shutdown)",
+                      self.r11e_ingress_enabled)
         rospy.loginfo(
             "Smoothed derivative feed-forward enabled: velocity/acceleration "
             "and roll/pitch/yaw first/second differences"
@@ -1882,6 +1897,7 @@ class ResilientTrajectoryController:
         receive_time = rospy.Time.now()
         callback_enter = receive_time.to_sec()
         source_time = message.header.stamp.to_sec()
+        message_seq = int(getattr(message.header, "seq", -1))
         previous_source = self.last_odom_callback_source_stamp[index]
         previous_enter = self.last_odom_callback_enter_ros[index]
         msg_dt = (source_time - previous_source
@@ -1892,6 +1908,7 @@ class ResilientTrajectoryController:
                        else None)
         self.odom_callback_count[index] += 1
         self.last_odom_callback_source_stamp[index] = source_time
+        self.last_odom_callback_seq[index] = message_seq
         self.last_odom_callback_enter_ros[index] = callback_enter
         self.last_odom_msg_dt[index] = msg_dt
         self.last_odom_callback_dt[index] = callback_dt
@@ -1933,12 +1950,34 @@ class ResilientTrajectoryController:
             self._store_state_snapshot_locked(
                 index, pose, velocity, "odom", receive_time)
             snapshot_seq = self.state_snapshot_sequences[index]
+        snapshot_commit_time = rospy.Time.now().to_sec()
         callback_exit = rospy.Time.now().to_sec()
         callback_exec_ms = 1000.0 * (time.perf_counter() - callback_started)
         self.last_odom_callback_exit_ros[index] = callback_exit
         self.last_odom_callback_exec_ms[index] = callback_exec_ms
         self.callback_exec_samples[index].append(callback_exec_ms / 1000.0)
         del self.callback_exec_samples[index][:-5000]
+        if self.r11e_ingress_enabled:
+            # A bounded in-memory append is intentionally the only operation
+            # added to the callback.  CSV serialization is deferred to
+            # _write_timing_csv during node shutdown.
+            self.r11e_ingress_rows.append([
+                index + 1,
+                callback_enter,
+                callback_exit,
+                message_seq,
+                source_time,
+                receive_time.to_sec(),
+                (1000.0 * callback_dt
+                 if callback_dt is not None else ""),
+                (1000.0 * msg_dt if msg_dt is not None else ""),
+                callback_exec_ms,
+                snapshot_commit_time,
+                snapshot_seq,
+                1,
+            ])
+            if len(self.r11e_ingress_rows) > 100000:
+                del self.r11e_ingress_rows[:-100000]
 
     def _try_pair_pose_velocity_locked(self, index):
         pose = self.pending_poses[index]
@@ -4463,6 +4502,7 @@ class ResilientTrajectoryController:
                 state_continuity_rows = list(self.state_continuity_rows)
                 alignment_phase_rows = list(self.alignment_phase_rows)
                 r11_state_resample_rows = list(self.r11_state_resample_rows)
+                r11e_ingress_rows = list(self.r11e_ingress_rows)
             with open(path, "w", newline="", encoding="utf-8") as stream:
                 writer = csv.writer(stream)
                 writer.writerow(STATE_CHAIN_TIMING_COLUMNS)
@@ -4474,6 +4514,14 @@ class ResilientTrajectoryController:
                 writer = csv.writer(stream)
                 writer.writerow(R11_STATE_RESAMPLE_COLUMNS)
                 writer.writerows(r11_state_resample_rows)
+            if self.r11e_ingress_enabled:
+                r11e_path = os.path.join(
+                    self.timing_output_dir, "r11e_controller_ingress.csv")
+                with open(r11e_path, "w", newline="",
+                          encoding="utf-8") as stream:
+                    writer = csv.writer(stream)
+                    writer.writerow(R11E_INGRESS_COLUMNS)
+                    writer.writerows(r11e_ingress_rows)
             for filename, columns, diagnostic_rows in (
                     ("network_timing_diagnostics.csv",
                      NETWORK_TIMING_COLUMNS, network_rows),

@@ -16,6 +16,8 @@
   <!-- R11-A: standalone raw state-chain recorder (Gazebo -> PX4 -> MAVROS ->
        controller raw -> formation error).  Diagnostic-only; default off. -->
   <arg name="r11_diagnostics_enabled" default="false" />
+  <!-- R11-E: independent memory-only state-ingress throughput recorder. -->
+  <arg name="r11e_ingress_enabled" default="false" />
   <!-- R11-B diagnostic/fix switch. OFF is the frozen legacy behavior. -->
   <arg name="r11_state_fix_mode" default="OFF" />
   <arg name="r11_state_resample_delay" default="0.009" />
@@ -182,6 +184,7 @@
     <param name="r11_state_resample_delay" value="$(arg r11_state_resample_delay)" />
     <param name="r11_state_history_size" value="$(arg r11_state_history_size)" />
     <param name="r11d_state_consumption_mode" value="$(arg r11d_state_consumption_mode)" />
+    <param name="r11e_ingress_enabled" value="$(arg r11e_ingress_enabled)" />
     <param name="timing_output_dir" value="$(arg timing_output_dir)" />
     <param name="r9_diagnostics_enabled" value="$(arg r9_diagnostics_enabled)" />
     <param name="r10_diagnostics_enabled" value="$(arg r10_diagnostics_enabled)" />
@@ -273,6 +276,16 @@
         name="record_raw_state_chain_r11" output="screen" required="false">
     <param name="output_dir" value="$(arg timing_output_dir)" />
     <param name="rate_hz" value="200.0" />
+  </node>
+
+  <!-- R11-E recorder: its callbacks only append to bounded memory buffers;
+       files are written once at shutdown. -->
+  <node if="$(arg r11e_ingress_enabled)"
+        pkg="uav_sim" type="record_ingress_pipeline_r11e.py"
+        name="record_ingress_pipeline_r11e" output="screen" required="false">
+    <param name="output_dir" value="$(arg timing_output_dir)" />
+    <param name="subscriber_queue_size" value="200" />
+    <param name="max_rows" value="200000" />
   </node>
 
 </launch>
