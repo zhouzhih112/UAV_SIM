@@ -1,0 +1,1 @@
+time,uav_id,term_K1S_x,term_K1S_y,term_K1S_h,term_c4_edot_x,term_c4_edot_y,term_c4_edot_h,term_ahat_ddot_x,term_ahat_ddot_y,term_ahat_ddot_h,term_F1_Xaddot_x,term_F1_Xaddot_y,term_F1_Xaddot_h,term_ahat_dot_x,term_ahat_dot_y,term_ahat_dot_h,term_tanh_edot2_x,term_tanh_edot2_y,term_tanh_edot2_h,term_sign_x,term_sign_y,term_sign_h,psi_raw_T,psi_raw_2,psi_raw_3

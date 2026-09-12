@@ -27,11 +27,16 @@ def build_spawn_command(
     px4_root,
     load_gimbal_controllers=False,
     spawn_model=True,
+    package_root=None,
 ):
+    launch_target = (
+        os.path.join(package_root, "launch", "spawn_px4_vtol_instance.launch")
+        if package_root else "spawn_px4_vtol_instance.launch"
+    )
     return [
         "roslaunch",
-        "uav_sim",
-        "spawn_px4_vtol_instance.launch",
+    ] + ([] if package_root else ["uav_sim"]) + [
+        launch_target,
         "ID:=%d" % index,
         "x:=%.9f" % x,
         "y:=%.9f" % y,
@@ -249,6 +254,7 @@ class Px4VtolSitlSpawner:
                 px4_root,
                 load_gimbal_controllers,
                 not preloaded_models,
+                package_root,
             )
             environment = os.environ.copy()
             # The user's shell is also used by other PX4 projects and may

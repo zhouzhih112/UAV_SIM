@@ -96,7 +96,9 @@
   <param name="/uav_sim/experiment/r11c_source_feedback_rate"
          value="$(arg r11c_source_feedback_rate)" />
 
-  <include file="$(find uav_sim)/launch/fixed_wing_backend.launch">
+  <!-- Resolve the sibling launch from this checked-out package, not from a
+       possibly stale catkin overlay containing another uav_sim checkout. -->
+  <include file="$(dirname)/fixed_wing_backend.launch">
     <arg name="world_name" value="$(arg world_name)" />
     <arg name="px4_root" value="$(arg px4_root)" />
     <arg name="excel_path" value="$(arg excel_path)" />
@@ -176,6 +178,7 @@
     <param name="scenario_config_param" value="/uav_sim/paper" />
     <param name="scenario" value="$(arg scenario)" />
     <param name="controller_mode" value="$(arg controller_mode)" />
+    <param name="paper_rftcc_mode" value="$(arg paper_rftcc_mode)" />
     <param name="seed" value="$(arg seed)" />
     <param name="run_id" value="$(arg run_id)" />
     <param name="results_root" value="$(arg results_root)" />

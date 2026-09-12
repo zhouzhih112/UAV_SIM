@@ -1,0 +1,88 @@
+run_id: r17_paper_graph_only_p80_seed13_30s_retry
+mode: PAPER_GRAPH_ONLY
+control_output: LEGACY_BASELINE
+control_compute_samples_per_uav: 1539
+unique_reference_times: 1409
+diagnostic_time_first_s: 0.0
+diagnostic_time_last_s: 29.96
+finite:
+  paper_reference_graph: true
+  paper_edge_error: true
+  paper_link_weight: true
+reference_reconstruction_max_error_m: 0.0
+single_leader_cross_uav_spread_max_m: 0.0
+paper_error_identity_max_error_m: 0.0
+edge_offset_identity_max_error_m: 0.0
+healthy_virtual_neighbor_max_error_m: 0.0
+edge_error_identity_max_error_m: 0.0
+graph_sum_identity_max_error_m: 0.0
+observed_edges:
+- - 1
+  - 2
+- - 1
+  - 3
+- - 2
+  - 4
+- - 3
+  - 1
+- - 3
+  - 4
+- - 4
+  - 1
+- - 4
+  - 2
+expected_edges:
+- - 1
+  - 2
+- - 1
+  - 3
+- - 2
+  - 4
+- - 3
+  - 1
+- - 3
+  - 4
+- - 4
+  - 1
+- - 4
+  - 2
+observed_links_including_leader:
+- - 0
+  - 2
+- - 0
+  - 3
+- - 1
+  - 2
+- - 1
+  - 3
+- - 2
+  - 4
+- - 3
+  - 1
+- - 3
+  - 4
+- - 4
+  - 1
+- - 4
+  - 2
+dos_active_values:
+- 0
+actual_link_values:
+- 1.0
+paper_tracking_rmse_m:
+  UAV1: 5.4902402367745795
+  UAV2: 5.480156098276095
+  UAV3: 5.459858710719405
+  UAV4: 5.468380963651635
+paper_graph_error_rmse_m:
+  UAV1: 0.19017089831768472
+  UAV2: 5.477571604814541
+  UAV3: 5.426389486527327
+  UAV4: 0.16042966750504534
+ahat_final_range:
+- 1.0
+- 1.0
+ahat_worst_convergence_steps_1e_6: 220
+ahat_worst_convergence_time_at_50hz_s: 4.4
+ahat_theoretical_fixed_time_bound_s: 8.01593643851165
+pass: true

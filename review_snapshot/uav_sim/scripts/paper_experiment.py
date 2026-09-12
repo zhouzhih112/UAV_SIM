@@ -715,6 +715,8 @@ class PaperExperiment:
                 "~velocity_gain", 0.65)),
             "formation_gain": float(rospy.get_param(
                 "~formation_gain", 0.30)),
+            "paper_rftcc_mode": str(rospy.get_param(
+                "~paper_rftcc_mode", "OFF")).strip().upper(),
             "r13_control_chain_diagnostics_enabled": bool(rospy.get_param(
                 "~r13_control_chain_diagnostics_enabled", False)),
             "r14_velocity_command_diagnostics_enabled": bool(rospy.get_param(

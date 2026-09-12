@@ -162,14 +162,9 @@ include_directories(
 ## Mark executable scripts (Python etc.) for installation
 ## in contrast to setup.py, you can choose the destination
 catkin_install_python(PROGRAMS
-  scripts/generate_fixed_wing_demo.py
   scripts/dos_link_emulator.py
   scripts/gazebo_actual_recorder.py
   scripts/gazebo_trajectory_bridge.py
-  scripts/hil_host_bridge.py
-  scripts/offline_gzclient.py
-  scripts/remote_board_manager.py
-  scripts/resilient_board_controller.py
   scripts/resilient_trajectory_controller.py
   scripts/state_chain_diagnostic.py
   scripts/analyze_state_chain_v6.py
@@ -195,26 +190,11 @@ catkin_install_python(PROGRAMS
   scripts/record_ingress_pipeline_r11e.py
   scripts/plot_state_chain_v6.py
   scripts/plot_formation_error_v6.py
-  scripts/dt_lstm_ros_controller.py
-  scripts/analyze_leader_dos_ablation.py
-  scripts/analyze_thrust_identification.py
-  scripts/analyze_phase39.py
-  scripts/plot_dt_lstm_shadow_fault.py
   scripts/run_px4_sitl.py
   scripts/spawn_px4_vtol_sitl.py
   scripts/vtol_takeoff_controller.py
   scripts/publish_trajectories.py
-  scripts/uav_excel_sim_gui.py
   scripts/paper_experiment.py
-  scripts/paper_analyze.py
-  scripts/paper_aggregate.py
-  scripts/paper_batch.py
-  scripts/phase316_id_analyze.py
-  scripts/phase316_id_run_all.py
-  scripts/audit_phase316_pretest_abort.py
-  scripts/validate_paper_experiment.py
-  scripts/analyze_phase316c_exact.py
-  scripts/analyze_phase316c_detector_tune.py
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )
 

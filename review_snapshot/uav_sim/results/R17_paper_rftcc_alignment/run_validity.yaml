@@ -1,0 +1,47 @@
+phase: R17_PAPER_GRAPH_ONLY
+status: PASS
+run_id: r17_paper_graph_only_p80_seed13_30s_retry
+run_directory: /home/lu/uav_sim_results/r17_paper_graph_only_p80_seed13_30s_retry
+paper_rftcc_mode: PAPER_GRAPH_ONLY
+control_output: LEGACY_BASELINE
+scenario: nominal
+source_rate_hz: 80.0
+controller_rate_hz: 50.0
+formal_duration_s: 30.0
+formal_reference_samples_per_uav: 1500
+formal_reference_grid: '[0,29.98] at 0.02 s'
+paper_control_compute_samples_per_uav: 1539
+paper_unique_reference_times: 1409
+paper_diagnostic_time_note: >-
+  Controller diagnostics are emitted on control computations. Held atomic
+  references therefore produce repeated experiment-time values; they are not
+  claimed as additional reference samples.
+manifest_success: true
+approach_abort: false
+tracking_start_validated: true
+group_crossing_time_s: 106.0008868393866
+crossing_spread_s: 0.07642490552488823
+relative_formation_error_at_start_m: 1.1785925870563863
+first_formal_controller_latency_s: 0.019113160613400737
+dos: false
+fault: false
+lstm: false
+r12_event_driven_control: false
+r13: false
+r14: false
+r15: false
+r16: false
+nan_or_inf: false
+reference_reconstruction_max_error_m: 0.0
+single_leader_cross_uav_spread_max_m: 0.0
+edge_error_identity_max_error_m: 0.0
+graph_sum_identity_max_error_m: 0.0
+nominal_sparse_edges_only: true
+nominal_a_actual_values: [1.0]
+nominal_dos_active_values: [0]
+ahat_final_range: [1.0, 1.0]
+ahat_worst_convergence_time_s: 4.4
+ahat_theoretical_bound_s: 8.01593643851165
+outer_loop_eq30_34: BLOCKED_EQ34_MODEL_PARAMETERS
+outer_loop_terms_rows: 0
+outer_loop_terms_note: Header-only artifact; no physical terms were fabricated.

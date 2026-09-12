@@ -35,6 +35,17 @@ from uav_sim.paper_rftcc.modes import (
     PAPER_GRAPH_ONLY,
     parse_paper_rftcc_mode,
 )
+from uav_sim.paper_rftcc.core import PaperGraphDiagnosticCore
+from uav_sim.paper_rftcc.graph import (
+    INCOMING_SOURCES as PAPER_INCOMING_SOURCES,
+    LEADER_PINNED as PAPER_LEADER_PINNED,
+)
+from uav_sim.paper_rftcc.link_weight import (
+    DEFAULT_C1 as PAPER_LINK_C1,
+    DEFAULT_C2 as PAPER_LINK_C2,
+    DEFAULT_P as PAPER_LINK_P,
+    DEFAULT_Q as PAPER_LINK_Q,
+)
 from uav_sim.paper_rftcc.reference import (
     authoritative_follower_row,
     parse_virtual_leader_packet,
@@ -278,6 +289,25 @@ R16_FORMATION_DEADBAND_COLUMNS = (
     "actual_speed", "speed_reference", "heading_error", "actual_gamma",
     "desired_gamma", "control_updated", "command_held",
 )
+PAPER_REFERENCE_GRAPH_COLUMNS = (
+    "time", "uav_id", "leader_x", "leader_y", "leader_h",
+    "D_i0_x", "D_i0_y", "D_i0_h", "ref_x", "ref_y", "ref_h",
+    "actual_x", "actual_y", "actual_h", "paper_error_x",
+    "paper_error_y", "paper_error_h", "eg_neighbor_x", "eg_neighbor_y",
+    "eg_neighbor_h", "eg_leader_x", "eg_leader_y", "eg_leader_h",
+    "eg_total_x", "eg_total_y", "eg_total_h",
+)
+PAPER_EDGE_ERROR_COLUMNS = (
+    "time", "receiver", "sender", "a_actual", "a_hat", "a_hat_dot",
+    "D_ij_x", "D_ij_y", "D_ij_h", "neighbor_actual_x",
+    "neighbor_actual_y", "neighbor_actual_h", "neighbor_virtual_x",
+    "neighbor_virtual_y", "neighbor_virtual_h", "edge_error_x",
+    "edge_error_y", "edge_error_h", "dos_active",
+)
+PAPER_LINK_WEIGHT_COLUMNS = (
+    "time", "receiver", "sender", "a_actual", "a_hat", "ea",
+    "a_hat_dot", "p", "q", "c1", "c2",
+)
 
 # R10 formation-error provenance: per-edge forensic decomposition.  Rows are
 # buffered in memory and flushed once at shutdown (never from the 50 Hz
@@ -473,6 +503,21 @@ class ResilientTrajectoryController:
                 "validated F1, G1, aerodynamic parameters, neighbor Xa_dot/"
                 "Xa_ddot, a_hat_dot and a_hat_ddot"
             )
+        self.paper_physical_links = {
+            (sender, receiver): True
+            for receiver, sources in enumerate(PAPER_INCOMING_SOURCES)
+            for sender in sources
+        }
+        self.paper_leader_links = list(PAPER_LEADER_PINNED)
+        self.paper_graph_core = (
+            PaperGraphDiagnosticCore()
+            if self.paper_rftcc_mode == PAPER_GRAPH_ONLY else None
+        )
+        if (self.paper_rftcc_mode == PAPER_GRAPH_ONLY
+                and len(self.controlled_uav_ids) != len(UAV_NAMES)):
+            raise ValueError(
+                "PAPER_GRAPH_ONLY currently requires the centralized four-UAV state set"
+            )
         self.scenario_name = str(rospy.get_param(
             "/uav_sim/experiment/scenario", "combined")).strip().lower()
         self.sim_time = 0.0
@@ -489,6 +534,7 @@ class ResilientTrajectoryController:
         self.reference_pending_groups = {}
         self.virtual_leader_reference = None
         self.virtual_leader_receive_time = None
+        self.virtual_leader_pending = {}
         self.leader_packet_gates = {
             index: LeaderPacketGate(timestamp_tolerance=1.0e-6)
             for index in LEADER_GATED_RECEIVERS
@@ -676,6 +722,9 @@ class ResilientTrajectoryController:
         self.r16_formation_deadband_diagnostics_enabled = bool(rospy.get_param(
             "~r16_formation_deadband_diagnostics_enabled", False))
         self.r16_formation_deadband_rows = []
+        self.paper_reference_graph_rows = []
+        self.paper_edge_error_rows = []
+        self.paper_link_weight_rows = []
         self.r9_setpoint_sequences = [0] * len(UAV_NAMES)
         self.r9_last_setpoint_publish_times = [None] * len(UAV_NAMES)
         self.r9_last_control_execution = [None] * len(UAV_NAMES)
@@ -1423,6 +1472,12 @@ class ResilientTrajectoryController:
             queue_size=20,
         )
         rospy.Subscriber(
+            "/uav_sim/link_status", Float64MultiArray,
+            self._paper_link_status_callback, queue_size=1)
+        rospy.Subscriber(
+            "/uav_sim/leader_link_status", Float64MultiArray,
+            self._paper_leader_link_status_callback, queue_size=1)
+        rospy.Subscriber(
             "/uav_sim/flight_phase", String,
             self._flight_phase_callback, queue_size=1,
         )
@@ -1614,6 +1669,11 @@ class ResilientTrajectoryController:
                     self.r14_velocity_command_rows = []
                     self.r15_command_slew_rows = []
                     self.r16_formation_deadband_rows = []
+                    self.paper_reference_graph_rows = []
+                    self.paper_edge_error_rows = []
+                    self.paper_link_weight_rows = []
+                if self.paper_rftcc_mode == PAPER_GRAPH_ONLY:
+                    self.paper_graph_core = PaperGraphDiagnosticCore()
                 if self.r10_diagnostics_enabled:
                     with self.timing_rows_lock:
                         self.formation_edge_rows = []
@@ -1662,6 +1722,7 @@ class ResilientTrajectoryController:
                 self.network_world_offsets.clear()
                 self.last_used_network_source_keys.clear()
                 self.reference_pending_groups.clear()
+                self.virtual_leader_pending.clear()
                 for receiver in LEADER_GATED_RECEIVERS:
                     self.references[receiver] = None
                     self.reference_stamps[receiver] = None
@@ -1676,6 +1737,7 @@ class ResilientTrajectoryController:
         with self.lock:
             if active and not self.experiment_active:
                 self.reference_pending_groups.clear()
+                self.virtual_leader_pending.clear()
                 self.r16_formation_deadband_rows = []
                 self.last_velocity_command_slew = [None] * len(UAV_NAMES)
                 self.last_velocity_command_slew_time = [None] * len(UAV_NAMES)
@@ -1976,6 +2038,8 @@ class ResilientTrajectoryController:
                         )
                     for uav in range(len(UAV_NAMES)):
                         self._commit_reference_locked(uav, group[uav])
+                    self._promote_virtual_leader_locked(
+                        packet_source_timestamp, packet_epoch)
                     self.reference_pending_groups = {
                         sequence: pending
                         for sequence, pending in self.reference_pending_groups.items()
@@ -1996,17 +2060,69 @@ class ResilientTrajectoryController:
                 2.0, "Rejected virtual leader packet: %s", error)
             return
         with self.lock:
-            current = self.virtual_leader_reference
-            if current is not None:
-                older_epoch = packet["epoch"] < current["epoch"]
-                nonmonotonic = (
-                    packet["epoch"] == current["epoch"]
-                    and packet["sequence"] <= current["sequence"]
-                )
-                if older_epoch or nonmonotonic:
-                    return
-            self.virtual_leader_reference = packet
-            self.virtual_leader_receive_time = rospy.Time.now()
+            self.virtual_leader_pending[packet["source_stamp"]] = packet
+            # PRETRACK has no formal four-row atomic group. Formal nominal
+            # packets are promoted only when their matching group commits.
+            if packet["epoch"] == PRETRACK_EPOCH:
+                self._promote_virtual_leader_locked(
+                    packet["source_stamp"], packet["epoch"])
+            elif all(
+                    stamp is not None
+                    and abs(float(stamp) - packet["source_stamp"]) <= 1.0e-6
+                    and epoch == packet["epoch"]
+                    for stamp, epoch in zip(
+                        self.reference_source_timestamps,
+                        self.reference_epochs)):
+                self._promote_virtual_leader_locked(
+                    packet["source_stamp"], packet["epoch"])
+
+    def _promote_virtual_leader_locked(self, source_stamp, epoch):
+        matches = [
+            (stamp, packet)
+            for stamp, packet in self.virtual_leader_pending.items()
+            if abs(float(stamp) - float(source_stamp)) <= 1.0e-6
+            and packet["epoch"] == int(epoch)
+        ]
+        if not matches:
+            return
+        _stamp, packet = max(matches, key=lambda item: item[1]["sequence"])
+        current = self.virtual_leader_reference
+        if current is not None:
+            older_epoch = packet["epoch"] < current["epoch"]
+            nonmonotonic = (
+                packet["epoch"] == current["epoch"]
+                and packet["sequence"] <= current["sequence"]
+            )
+            if older_epoch or nonmonotonic:
+                return
+        self.virtual_leader_reference = packet
+        self.virtual_leader_receive_time = rospy.Time.now()
+        self.virtual_leader_pending = {
+            stamp: pending
+            for stamp, pending in self.virtual_leader_pending.items()
+            if pending["sequence"] > packet["sequence"]
+        }
+
+    def _paper_link_status_callback(self, message):
+        if len(message.data) != len(UAV_NAMES) ** 2:
+            rospy.logwarn_throttle(2.0, "paper link-status packet must have 16 values")
+            return
+        matrix = [bool(float(value) >= 0.5) for value in message.data]
+        with self.lock:
+            self.paper_physical_links = {
+                (sender, receiver): matrix[sender * len(UAV_NAMES) + receiver]
+                for receiver, sources in enumerate(PAPER_INCOMING_SOURCES)
+                for sender in sources
+            }
+
+    def _paper_leader_link_status_callback(self, message):
+        if len(message.data) != len(UAV_NAMES):
+            rospy.logwarn_throttle(2.0, "paper leader-link packet must have 4 values")
+            return
+        with self.lock:
+            self.paper_leader_links = [
+                bool(float(value) >= 0.5) for value in message.data
+            ]
 
     def _commit_reference_locked(self, index, packet):
         """Commit one parsed reference packet; caller holds ``self.lock``."""
@@ -5197,6 +5313,10 @@ class ResilientTrajectoryController:
                 r15_command_slew_rows = list(self.r15_command_slew_rows)
                 r16_formation_deadband_rows = list(
                     self.r16_formation_deadband_rows)
+                paper_reference_graph_rows = list(
+                    self.paper_reference_graph_rows)
+                paper_edge_error_rows = list(self.paper_edge_error_rows)
+                paper_link_weight_rows = list(self.paper_link_weight_rows)
                 r12_coherent_rows = list(self.r12_coherent_rows)
                 r12_compute_rows = list(self.r12_compute_rows)
                 r12_publish_rows = list(self.r12_publish_rows)
@@ -5293,6 +5413,22 @@ class ResilientTrajectoryController:
                     writer = csv.writer(stream)
                     writer.writerow(R16_FORMATION_DEADBAND_COLUMNS)
                     writer.writerows(r16_formation_deadband_rows)
+            if self.paper_rftcc_mode == PAPER_GRAPH_ONLY:
+                for filename, columns, diagnostic_rows in (
+                        ("paper_reference_graph.csv",
+                         PAPER_REFERENCE_GRAPH_COLUMNS,
+                         paper_reference_graph_rows),
+                        ("paper_edge_error.csv", PAPER_EDGE_ERROR_COLUMNS,
+                         paper_edge_error_rows),
+                        ("paper_link_weight.csv", PAPER_LINK_WEIGHT_COLUMNS,
+                         paper_link_weight_rows)):
+                    diagnostic_path = os.path.join(
+                        self.timing_output_dir, filename)
+                    with open(diagnostic_path, "w", newline="",
+                              encoding="utf-8") as stream:
+                        writer = csv.writer(stream)
+                        writer.writerow(columns)
+                        writer.writerows(diagnostic_rows)
             if self.r10_diagnostics_enabled:
                 for filename, columns, diagnostic_rows in (
                         ("formation_edge_diagnostics.csv",
@@ -5369,6 +5505,8 @@ class ResilientTrajectoryController:
             network_states = copy.deepcopy(self.network_states)
             virtual_leader_reference = copy.deepcopy(
                 self.virtual_leader_reference)
+            paper_physical_links = dict(self.paper_physical_links)
+            paper_leader_links = list(self.paper_leader_links)
             extended_states = [
                 copy.deepcopy(value) for value in self.extended_states
             ]
@@ -5643,6 +5781,69 @@ class ResilientTrajectoryController:
                                    actual_positions, actual_velocities, poses)
             if experiment_active else [None] * len(UAV_NAMES)
         )
+
+        if self.paper_rftcc_mode == PAPER_GRAPH_ONLY:
+            leader_position = tuple(
+                float(virtual_leader_reference[field])
+                for field in ("x", "y", "h")
+            )
+            leader_speed = float(virtual_leader_reference["V"])
+            leader_chi = float(virtual_leader_reference["chi"])
+            leader_gamma = float(virtual_leader_reference["gamma"])
+            leader_velocity = (
+                leader_speed * math.cos(leader_gamma) * math.cos(leader_chi),
+                leader_speed * math.cos(leader_gamma) * math.sin(leader_chi),
+                leader_speed * math.sin(leader_gamma),
+            )
+            paper_dt = (
+                controller_dt_ms / 1000.0
+                if math.isfinite(controller_dt_ms)
+                and controller_dt_ms > 0.0
+                else 1.0 / self.update_rate
+            )
+            try:
+                paper_result = self.paper_graph_core.step(
+                    sim_time,
+                    actual_positions,
+                    actual_velocities,
+                    leader_position,
+                    leader_velocity,
+                    paper_physical_links,
+                    paper_leader_links,
+                    paper_dt,
+                )
+            except (ValueError, RuntimeError) as error:
+                rospy.logerr("PAPER_GRAPH_ONLY diagnostic aborted: %s", error)
+                return False
+            with self.timing_rows_lock:
+                for item in paper_result["reference_rows"]:
+                    vectors = (
+                        item["leader_position"], item["D_i0"],
+                        item["reference_position"], item["actual_position"],
+                        item["paper_tracking_error"], item["eg_neighbor"],
+                        item["eg_leader"], item["eg_total"],
+                    )
+                    self.paper_reference_graph_rows.append([
+                        float(sim_time), item["uav_id"] + 1,
+                    ] + [component for vector in vectors for component in vector])
+                for item in paper_result["edge_rows"]:
+                    vectors = (
+                        item["D_ij"], item["neighbor_actual"],
+                        item["neighbor_virtual"], item["edge_error"],
+                    )
+                    self.paper_edge_error_rows.append([
+                        float(sim_time), item["receiver"] + 1,
+                        item["sender"] + 1, item["a_actual"], item["a_hat"],
+                        item["a_hat_dot"],
+                    ] + [component for vector in vectors for component in vector]
+                      + [1 if item["dos_active"] else 0])
+                for item in paper_result["link_rows"]:
+                    self.paper_link_weight_rows.append([
+                        float(sim_time), item["receiver"] + 1,
+                        item["sender"] + 1, item["a_actual"], item["a_hat"],
+                        item["ea"], item["a_hat_dot"], PAPER_LINK_P,
+                        PAPER_LINK_Q, PAPER_LINK_C1, PAPER_LINK_C2,
+                    ])
 
         for receiver in self.controlled_uav_ids:
             uav_started = time.perf_counter()
