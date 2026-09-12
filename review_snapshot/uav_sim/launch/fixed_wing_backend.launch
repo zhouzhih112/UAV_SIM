@@ -48,6 +48,7 @@
   <arg name="velocity_gain" default="0.65" />
   <arg name="formation_gain" default="0.30" />
   <arg name="controller_mode" default="2" />
+  <arg name="paper_rftcc_mode" default="OFF" />
   <arg name="dt_speed_test_mode" default="OFF" />
   <arg name="dt_thrust_trim_norm" default="0.369" />
   <arg name="dt_thrust_gain" default="0.028" />
@@ -226,6 +227,7 @@
     <param name="update_rate" value="$(arg update_rate)" />
     <param name="state_alignment_max_age" value="0.05" />
     <param name="controller_mode" value="$(arg controller_mode)" />
+    <param name="paper_rftcc_mode" value="$(arg paper_rftcc_mode)" />
     <param name="dt_speed_test_mode" value="$(arg dt_speed_test_mode)" />
     <param name="dt_thrust_trim_norm" value="$(arg dt_thrust_trim_norm)" />
     <param name="dt_thrust_gain" value="$(arg dt_thrust_gain)" />

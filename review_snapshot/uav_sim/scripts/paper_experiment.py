@@ -42,6 +42,7 @@ from uav_sim.paper_scenario import (
     schedule_state,
     validate_scenario_config,
 )
+from uav_sim.paper_rftcc.reference import FORMATION_OFFSETS
 from uav_sim.trajectory import row_to_body_rates, row_to_body_velocity, row_to_rpy
 
 
@@ -316,6 +317,7 @@ class PaperExperiment:
         self.formal_start_latched = False
         self.last_pretrack_rows = None
         self.leader_packet_sequences = [0] * len(UAV_NAMES)
+        self.virtual_leader_sequence = 0
         self.leader_indices = set(LEADER_RECEIVER_INDICES)
         self.flight_phase = "unknown"
         self.last_actual_positions = [None] * len(UAV_NAMES)
@@ -375,6 +377,11 @@ class PaperExperiment:
         self.state_publishers = []
         self.fault_publishers = []
         self.dos_publishers = []
+        self.virtual_leader_publisher = rospy.Publisher(
+            "/uav_sim/virtual_leader/reference",
+            Float64MultiArray,
+            queue_size=50,
+        )
         leader_indices = {
             int(name[-1]) - 1 for name in self.config.get("leader_receivers", [])
         }
@@ -1395,6 +1402,8 @@ class PaperExperiment:
         state = self._publish_schedule(sim_time)
         source_timestamp = rospy.Time.now().to_sec()
         self.sim_time_publisher.publish(Float64(data=float(sim_time)))
+        self._publish_virtual_leader(
+            self.workbook[UAV_NAMES[0]][sample_index], 1, source_timestamp)
         for index, name in enumerate(UAV_NAMES):
             source_row = self.workbook[name][sample_index]
             row = copy.deepcopy(source_row)
@@ -1432,6 +1441,29 @@ class PaperExperiment:
         values.extend((float(epoch), float(sequence),
                        float(source_timestamp)))
         return Float64MultiArray(data=values)
+
+    def _publish_virtual_leader(self, uav1_row, epoch, source_timestamp):
+        """Publish the sole PAPER-EXACT trajectory authority.
+
+        The R17 workbook gate proved UAV1-D1 equals all other leader
+        candidates to floating-point precision, so this is not averaging or
+        an arbitrary selection among inconsistent trajectories.
+        """
+        offset = FORMATION_OFFSETS[0]
+        with self.lock:
+            self.virtual_leader_sequence += 1
+            sequence = self.virtual_leader_sequence
+        self.virtual_leader_publisher.publish(Float64MultiArray(data=[
+            float(source_timestamp),
+            float(uav1_row["x"]) - offset[0],
+            float(uav1_row["y"]) - offset[1],
+            float(uav1_row["h"]) - offset[2],
+            float(uav1_row["V"]),
+            float(uav1_row["chi"]),
+            float(uav1_row["gamma"]),
+            float(sequence),
+            float(epoch),
+        ]))
 
     def _publish_transition_reference(self):
         with self.lock:
@@ -1479,6 +1511,9 @@ class PaperExperiment:
             published_rows.append(copy.deepcopy(row))
         with self.lock:
             self.last_pretrack_rows = tuple(published_rows)
+        if published_rows:
+            self._publish_virtual_leader(
+                published_rows[0], epoch, source_timestamp)
 
     def _wait_for_backend(self):
         self._set_status("waiting_for_backend")

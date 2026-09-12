@@ -3,6 +3,7 @@
   <arg name="scenario_config" default="$(find uav_sim)/config/paper_scenarios.yaml" />
   <arg name="scenario" default="combined" />
   <arg name="controller_mode" default="2" />
+  <arg name="paper_rftcc_mode" default="OFF" />
   <arg name="seed" default="1" />
   <arg name="run_id" default="manual_run" />
   <arg name="results_root" default="$(env HOME)/uav_sim_results" />
@@ -152,6 +153,7 @@
     <arg name="longitudinal_actuation_config" value="$(arg longitudinal_actuation_config)" />
     <arg name="speed_actuation_mode" value="$(arg speed_actuation_mode)" />
     <arg name="controller_mode" value="$(arg controller_mode)" />
+    <arg name="paper_rftcc_mode" value="$(arg paper_rftcc_mode)" />
     <arg name="record_gazebo_actual" value="false" />
     <arg name="seed" value="$(arg seed)" />
     <arg name="px4_work_root" value="$(arg px4_work_root)" />

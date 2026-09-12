@@ -30,6 +30,15 @@ from uav_sim.paper_scenario import (
     schedule_state,
     validate_scenario_config,
 )
+from uav_sim.paper_rftcc.modes import (
+    OFF as PAPER_RFTCC_OFF,
+    PAPER_GRAPH_ONLY,
+    parse_paper_rftcc_mode,
+)
+from uav_sim.paper_rftcc.reference import (
+    authoritative_follower_row,
+    parse_virtual_leader_packet,
+)
 from uav_sim.resilient_control import (
     FAULT_BIAS,
     FAULT_RHO,
@@ -455,6 +464,15 @@ class ResilientTrajectoryController:
         self.mode = parse_controller_mode(
             rospy.get_param("~controller_mode", MODE_RESILIENT)
         )
+        self.paper_rftcc_mode = parse_paper_rftcc_mode(
+            rospy.get_param("~paper_rftcc_mode", PAPER_RFTCC_OFF)
+        )
+        if self.paper_rftcc_mode not in (PAPER_RFTCC_OFF, PAPER_GRAPH_ONLY):
+            raise RuntimeError(
+                "BLOCKED_EQ34_MODEL_PARAMETERS: paper outer/full modes require "
+                "validated F1, G1, aerodynamic parameters, neighbor Xa_dot/"
+                "Xa_ddot, a_hat_dot and a_hat_ddot"
+            )
         self.scenario_name = str(rospy.get_param(
             "/uav_sim/experiment/scenario", "combined")).strip().lower()
         self.sim_time = 0.0
@@ -469,6 +487,8 @@ class ResilientTrajectoryController:
         self.reference_source_timestamps = [None] * len(UAV_NAMES)
         self.reference_receive_timestamps = [None] * len(UAV_NAMES)
         self.reference_pending_groups = {}
+        self.virtual_leader_reference = None
+        self.virtual_leader_receive_time = None
         self.leader_packet_gates = {
             index: LeaderPacketGate(timestamp_tolerance=1.0e-6)
             for index in LEADER_GATED_RECEIVERS
@@ -1397,6 +1417,12 @@ class ResilientTrajectoryController:
             queue_size=2,
         )
         rospy.Subscriber(
+            "/uav_sim/virtual_leader/reference",
+            Float64MultiArray,
+            self._virtual_leader_callback,
+            queue_size=20,
+        )
+        rospy.Subscriber(
             "/uav_sim/flight_phase", String,
             self._flight_phase_callback, queue_size=1,
         )
@@ -1961,6 +1987,26 @@ class ResilientTrajectoryController:
                         self.reference_pending_groups.pop(sequence, None)
                 return
             self._commit_reference_locked(index, packet)
+
+    def _virtual_leader_callback(self, message):
+        try:
+            packet = parse_virtual_leader_packet(message.data)
+        except ValueError as error:
+            rospy.logwarn_throttle(
+                2.0, "Rejected virtual leader packet: %s", error)
+            return
+        with self.lock:
+            current = self.virtual_leader_reference
+            if current is not None:
+                older_epoch = packet["epoch"] < current["epoch"]
+                nonmonotonic = (
+                    packet["epoch"] == current["epoch"]
+                    and packet["sequence"] <= current["sequence"]
+                )
+                if older_epoch or nonmonotonic:
+                    return
+            self.virtual_leader_reference = packet
+            self.virtual_leader_receive_time = rospy.Time.now()
 
     def _commit_reference_locked(self, index, packet):
         """Commit one parsed reference packet; caller holds ``self.lock``."""
@@ -5321,6 +5367,8 @@ class ResilientTrajectoryController:
                 copy.deepcopy(value) for value in self.handoff_poses
             ]
             network_states = copy.deepcopy(self.network_states)
+            virtual_leader_reference = copy.deepcopy(
+                self.virtual_leader_reference)
             extended_states = [
                 copy.deepcopy(value) for value in self.extended_states
             ]
@@ -5577,6 +5625,18 @@ class ResilientTrajectoryController:
                 self._predict_stale_reference(reference, sim_time, fresh, mode)
                 if reference is not None else None
             )
+        if self.paper_rftcc_mode == PAPER_GRAPH_ONLY:
+            if virtual_leader_reference is None:
+                rospy.logwarn_throttle(
+                    2.0, "PAPER_GRAPH_ONLY waiting for unique virtual leader")
+                return False
+            guidance_references = [
+                authoritative_follower_row(
+                    virtual_leader_reference, index,
+                    guidance_references[index],
+                )
+                for index in range(len(UAV_NAMES))
+            ]
 
         dt_speed_results = (
             self._dt_speed_results(sim_time, guidance_references,
