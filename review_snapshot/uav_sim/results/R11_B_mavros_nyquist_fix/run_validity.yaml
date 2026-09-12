@@ -1,0 +1,42 @@
+overall_pass: false
+pairs:
+- pair: Baseline_I_vs_Fixed_I
+  controller_amp_ratio: 0.21369007090292214
+  formation_amp_ratio: 0.31637324176309856
+  pass: false
+- pair: Baseline_J_vs_Fixed_J
+  controller_amp_ratio: 0.348610055122991
+  formation_amp_ratio: 0.22208528939796784
+  pass: false
+timing_pass: true
+alternating_corr_gate: true
+formation_rmse_gate: false
+runs:
+- run: Baseline_I
+  path: /home/lu/uav_sim_results/R11_B_mavros_nyquist_fix_20260912/baseline_I
+  scenario: nominal
+  success: true
+  approach_abort: false
+  state_fix_modes:
+  - 'OFF'
+- run: Fixed_I
+  path: /home/lu/uav_sim_results/R11_B_mavros_nyquist_fix_20260912/fixed_I
+  scenario: nominal
+  success: true
+  approach_abort: false
+  state_fix_modes:
+  - TIMESTAMP_RESAMPLE
+- run: Baseline_J
+  path: /home/lu/uav_sim_results/R11_B_mavros_nyquist_fix_20260912/baseline_J
+  scenario: nominal
+  success: true
+  approach_abort: false
+  state_fix_modes:
+  - 'OFF'
+- run: Fixed_J
+  path: /home/lu/uav_sim_results/R11_B_mavros_nyquist_fix_20260912/fixed_J
+  scenario: nominal
+  success: true
+  approach_abort: false
+  state_fix_modes:
+  - TIMESTAMP_RESAMPLE

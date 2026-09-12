@@ -246,10 +246,11 @@ def state_age_metrics(run, begin, end):
 def effective_rate(run, begin, end):
     by_uav = {}
     for row in run["timing"]:
-        if not (begin <= f(row, "controller_time") <= end):
+        controller_time = f(row, "controller_time") - run["start_ros"]
+        if not (begin <= controller_time <= end):
             continue
         uid = int(f(row, "uav_id", -1))
-        by_uav.setdefault(uid, []).append(f(row, "controller_time"))
+        by_uav.setdefault(uid, []).append(controller_time)
     rates = []
     for values in by_uav.values():
         values = np.unique(np.asarray(finite(values)))
@@ -258,6 +259,37 @@ def effective_rate(run, begin, end):
         if len(dt):
             rates.append(1.0 / np.mean(dt))
     return float(np.min(rates)) if rates else np.nan
+
+
+def alternating_corr(times, values, begin, end):
+    _grid, signal = uniform(times, values, begin, end, FS)
+    if len(signal) < 8 or np.std(signal) <= 1.0e-12:
+        return np.nan
+    signal = detrend(signal)
+    alternating = np.where(np.arange(len(signal)) % 2 == 0, 1.0, -1.0)
+    return float(np.corrcoef(signal, alternating)[0, 1])
+
+
+def control_tracking_metrics(run, begin, end):
+    path = os.path.join(run["path"], "timing", "control_execution_diagnostics.csv")
+    rows = read_csv(path)
+    heading, bank, pr, pitch, gamma = [], [], [], [], []
+    for row in rows:
+        t = f(row, "mission_time")
+        if not (begin <= t <= end):
+            continue
+        heading.append(f(row, "heading_error_wrapped"))
+        bank.append(f(row, "roll_tracking_error"))
+        pr.append(np.hypot(f(row, "p_actual"), f(row, "r_actual")))
+        pitch.append(f(row, "pitch_tracking_error"))
+        gamma.append(f(row, "actual_gamma") - f(row, "desired_gamma"))
+    return {
+        "heading_rmse_rad": rms(heading),
+        "bank_rmse_rad": rms(bank),
+        "pr_rms_rad_s": rms(pr),
+        "pitch_rmse_rad": rms(pitch),
+        "gamma_rmse_rad": rms(gamma),
+    }
 
 
 def write_csv(path, header, rows):
@@ -340,7 +372,7 @@ def plot_tracking(runs, out_dir, begin, end):
     for label, run in runs:
         t, v = [], []
         for row in run["timing"]:
-            tt = f(row, "controller_time")
+            tt = f(row, "controller_time") - run["start_ros"]
             dt = f(row, "controller_dt_ms")
             if begin <= tt <= end and math.isfinite(dt): t.append(tt); v.append(dt)
         if t: axes[0].plot(t, v, lw=0.7, label=label)
@@ -391,11 +423,20 @@ def analyze(args):
                     px_grid, px_values = uniform(px_t, px_v, begin, end)
                     n = min(len(values), len(px_values))
                     tracking_rows.append([label, uav, axis, layer + "_minus_px4_rms", rms(values[:n] - px_values[:n]) if n else np.nan])
+                    if px_t and tt:
+                        px_at_state = np.interp(np.asarray(tt), np.asarray(px_t), np.asarray(px_v))
+                        tracking_rows.append([label, uav, axis,
+                                              layer + "_minus_px4_alternating_corr",
+                                              alternating_corr(tt,
+                                                               np.asarray(vv) - px_at_state,
+                                                               begin, end)])
             ft, fv = formation_series(run, uav, begin, end)
             summary_rows.append([label, uav, rms(fv), np.max(finite(fv)) if len(finite(fv)) else np.nan,
                                  band_amp(ft, fv, begin, end)])
         ages = state_age_metrics(run, begin, end)
         timing_rows.append([label, valid, effective_rate(run, begin, end), ages["raw_age_p95_ms"], ages["raw_age_p99_ms"], ages["consumed_age_p95_ms"], ages["consumed_age_p99_ms"], ages["source_skew_p95_ms"]])
+        for metric, value in control_tracking_metrics(run, begin, end).items():
+            tracking_rows.append([label, 0, "all", metric, value])
 
     write_csv(os.path.join(args.out_dir, "ab_spectrum_summary.csv"),
               ["run", "uav_id", "axis", "layer", "amp_24_26", "samples"], spectrum_rows)
@@ -423,14 +464,49 @@ def analyze(args):
         fixed_amp = [r[4] for r in spectrum_rows if r[0] == fixed and r[3] == "controller_consumed"]
         base_form = [r[4] for r in spectrum_rows if r[0] == base and r[3] == "relative_centroid"]
         fixed_form = [r[4] for r in spectrum_rows if r[0] == fixed and r[3] == "relative_centroid"]
-        raw = np.asarray([x for x in base_amp + base_form if math.isfinite(x)])
-        new = np.asarray([x for x in fixed_amp + fixed_form if math.isfinite(x)])
-        amp_ratio = float(np.median(new) / np.median(raw)) if len(raw) and len(new) else np.nan
-        validations.append({"pair": base + "_vs_" + fixed, "median_amp_ratio": amp_ratio,
-                            "pass": bool(math.isfinite(amp_ratio) and amp_ratio <= 0.30)})
+        base_amp = np.asarray([x for x in base_amp if math.isfinite(x)])
+        fixed_amp = np.asarray([x for x in fixed_amp if math.isfinite(x)])
+        base_form = np.asarray([x for x in base_form if math.isfinite(x)])
+        fixed_form = np.asarray([x for x in fixed_form if math.isfinite(x)])
+        controller_ratio = (float(np.median(fixed_amp) / np.median(base_amp))
+                            if len(base_amp) and len(fixed_amp) else np.nan)
+        formation_ratio = (float(np.median(fixed_form) / np.median(base_form))
+                           if len(base_form) and len(fixed_form) else np.nan)
+        validations.append({
+            "pair": base + "_vs_" + fixed,
+            "controller_amp_ratio": controller_ratio,
+            "formation_amp_ratio": formation_ratio,
+            "pass": bool(math.isfinite(controller_ratio)
+                          and math.isfinite(formation_ratio)
+                          and controller_ratio <= 0.20
+                          and formation_ratio <= 0.30),
+        })
     timing_pass = all(math.isfinite(float(rows[name][2])) and float(rows[name][2]) >= 49.0
                       for name in rows if name.startswith("Fixed"))
-    overall = bool(validations and all(item["pass"] for item in validations) and timing_pass)
+    alternating_values = [abs(float(r[4])) for r in tracking_rows
+                          if "alternating_corr" in str(r[3])
+                          and math.isfinite(float(r[4]))]
+    alternating_pass = bool(alternating_values and max(alternating_values) < 0.20)
+    formation_gate = True
+    formation_lines = []
+    for base, fixed in (("Baseline_I", "Fixed_I"), ("Baseline_J", "Fixed_J")):
+        for uav in UAVS:
+            base_values = [r[2] for r in summary_rows
+                           if r[0] == base and r[1] == uav]
+            fixed_values = [r[2] for r in summary_rows
+                            if r[0] == fixed and r[1] == uav]
+            if not base_values or not fixed_values:
+                formation_gate = False
+                continue
+            ratio = fixed_values[0] / base_values[0] if abs(base_values[0]) > 1.0e-12 else np.nan
+            passed = bool(math.isfinite(ratio) and ratio <= 1.05)
+            formation_gate = formation_gate and passed
+            formation_lines.append(
+                "- %s UAV%d formation RMSE ratio %.4f — %s" %
+                (base + " vs " + fixed, uav, ratio,
+                 "PASS" if passed else "FAIL"))
+    overall = bool(validations and all(item["pass"] for item in validations)
+                   and timing_pass and alternating_pass and formation_gate)
     report = ["# R11-B MAVROS Nyquist artifact A/B audit", "", "- Window: %.3f to %.3f s" % (begin, end),
               "- PX4 estimator, controller gains, physics, Excel and scenario flags were not changed.",
               "- Option A high-rate PX4 ROS source: unavailable in this runtime; evaluated Option B timestamp-aware resampling.", ""]
@@ -439,14 +515,36 @@ def analyze(args):
     report.extend(",".join(str(x) for x in row) for row in timing_rows)
     report.append("```\n")
     report.append("## Pair decisions\n")
-    report.extend("- %s: median combined 24–26 Hz amplitude ratio %.4g — %s" % (v["pair"], v["median_amp_ratio"], "PASS" if v["pass"] else "FAIL") for v in validations)
+    report.extend(
+        "- %s: controller-consumed ratio %.4g (>=80%% reduction), relative-position ratio %.4g (>=70%% reduction) — %s" %
+        (v["pair"], v["controller_amp_ratio"], v["formation_amp_ratio"],
+         "PASS" if v["pass"] else "FAIL") for v in validations)
     report.append("- Controller effective-rate gate: %s" % ("PASS" if timing_pass else "FAIL"))
+    report.append("- Alternating residual correlation gate (|rho| < 0.2): %s; max |rho|=%.4g" %
+                  ("PASS" if alternating_pass else "FAIL",
+                   max(alternating_values) if alternating_values else np.nan))
+    report.append("- Formation RMSE no-regression gate (<= +5%%): %s" % ("PASS" if formation_gate else "FAIL"))
+    report.extend(formation_lines)
     report.append("\n## Final classification\n")
     report.append("**%s**" % ("A/B PASS — timestamp-aware causal resampling" if overall else "E — acceptance not demonstrated; no further tuning performed"))
     with open(os.path.join(args.out_dir, "REPORT.md"), "w", encoding="utf-8") as stream:
         stream.write("\n".join(report) + "\n")
     with open(os.path.join(args.out_dir, "run_validity.yaml"), "w", encoding="utf-8") as stream:
-        yaml.safe_dump({"overall_pass": overall, "pairs": validations, "timing_pass": timing_pass}, stream, sort_keys=False)
+        run_metadata = []
+        for label, run in pairs:
+            mode = sorted({str(row.get("mode", "")) for row in run["state"]
+                           if row.get("mode")})
+            run_metadata.append({"run": label, "path": run["path"],
+                                "scenario": run["manifest"].get("scenario"),
+                                "success": run["manifest"].get("success"),
+                                "approach_abort": run["manifest"].get("approach_abort"),
+                                "state_fix_modes": mode})
+        yaml.safe_dump({"overall_pass": overall, "pairs": validations,
+                        "timing_pass": timing_pass,
+                        "alternating_corr_gate": alternating_pass,
+                        "formation_rmse_gate": formation_gate,
+                        "runs": run_metadata},
+                       stream, sort_keys=False)
 
 
 def main():
