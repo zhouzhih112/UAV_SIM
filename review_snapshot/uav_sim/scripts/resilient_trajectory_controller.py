@@ -80,6 +80,10 @@ from uav_sim_hil.bounded_tracking_compensation import (
 from uav_sim_hil.position_to_x2 import decompose_correction
 from uav_sim_hil.reference_types import FORMATION_OFFSETS, INCOMING_SOURCES
 from uav_sim.leader_epoch import LeaderPacketGate, FORMAL_EPOCH, PRETRACK_EPOCH
+from uav_sim.r11_state_resampler import (
+    TimestampAwareStateResampler,
+    TimestampedState,
+)
 
 LEADER_GATED_RECEIVERS = (1, 2)
 
@@ -93,6 +97,17 @@ STATE_CHAIN_TIMING_COLUMNS = (
     "snapshot_generated", "controller_time", "state_age_ms",
     "controller_exec_ms", "new_state", "control_updated",
     "skip_no_new_state", "queue_backlog_estimate",
+)
+R11_STATE_RESAMPLE_COLUMNS = (
+    "ros_time", "experiment_time", "uav_id", "mode",
+    "raw_snapshot_seq", "raw_source_stamp", "resampled_source_stamp",
+    "raw_state_age_ms", "resampled_state_age_ms", "source_dt_ms",
+    "interpolation_alpha", "lower_seq", "upper_seq",
+    "used_interpolation", "history_clamped",
+    "raw_position_x", "raw_position_y", "raw_position_z",
+    "resampled_position_x", "resampled_position_y", "resampled_position_z",
+    "raw_velocity_x", "raw_velocity_y", "raw_velocity_z",
+    "resampled_velocity_x", "resampled_velocity_y", "resampled_velocity_z",
 )
 NETWORK_TIMING_COLUMNS = (
     "control_time", "experiment_time", "receiver_id", "sender_id",
@@ -401,6 +416,36 @@ class ResilientTrajectoryController:
         self.latest_state_snapshots = [None] * len(UAV_NAMES)
         self.state_snapshot_sequences = [0] * len(UAV_NAMES)
         self.last_used_snapshot_sequences = [-1] * len(UAV_NAMES)
+        # R11-B is deliberately opt-in.  OFF preserves the existing atomic
+        # latest-snapshot path byte-for-byte; TIMESTAMP_RESAMPLE is the only
+        # new state-consumption mode used by the A/B validation.
+        self.r11_state_fix_mode = str(rospy.get_param(
+            "~r11_state_fix_mode", "OFF")).strip().upper()
+        if self.r11_state_fix_mode not in (
+                "OFF", "HIGH_RATE_SOURCE", "TIMESTAMP_RESAMPLE"):
+            raise ValueError(
+                "~r11_state_fix_mode must be OFF, HIGH_RATE_SOURCE, "
+                "or TIMESTAMP_RESAMPLE")
+        if self.r11_state_fix_mode == "HIGH_RATE_SOURCE":
+            raise ValueError(
+                "R11-B HIGH_RATE_SOURCE is unavailable: no high-rate PX4 "
+                "ROS local-position topic is exposed in this runtime")
+        self.r11_state_resample_delay = float(rospy.get_param(
+            "~r11_state_resample_delay", 0.009))
+        self.r11_state_history_size = int(rospy.get_param(
+            "~r11_state_history_size", 4))
+        if self.r11_state_resample_delay < 0.0:
+            raise ValueError("~r11_state_resample_delay cannot be negative")
+        if self.r11_state_history_size < 2:
+            raise ValueError("~r11_state_history_size must be at least two")
+        self.r11_state_resamplers = [
+            TimestampAwareStateResampler(
+                history_size=self.r11_state_history_size,
+                delay_s=self.r11_state_resample_delay,
+            )
+            for _ in UAV_NAMES
+        ]
+        self.r11_state_resample_rows = []
         self.pending_poses = [None] * len(UAV_NAMES)
         self.pending_velocities = [None] * len(UAV_NAMES)
         self.pending_pose_receive_times = [None] * len(UAV_NAMES)
@@ -1234,6 +1279,12 @@ class ResilientTrajectoryController:
             self.state_snapshot_source, self.state_snapshot_slop, self.update_rate,
         )
         rospy.loginfo(
+            "R11-B state fix mode=%s (delay=%.3f s, history=%d); "
+            "controller rate remains %.1f Hz",
+            self.r11_state_fix_mode, self.r11_state_resample_delay,
+            self.r11_state_history_size, self.update_rate,
+        )
+        rospy.loginfo(
             "Smoothed derivative feed-forward enabled: velocity/acceleration "
             "and roll/pitch/yaw first/second differences"
         )
@@ -1321,6 +1372,9 @@ class ResilientTrajectoryController:
                 with self.state_lock:
                     self.last_used_snapshot_sequences = list(
                         self.state_snapshot_sequences)
+                    for resampler in self.r11_state_resamplers:
+                        resampler.clear()
+                    self.r11_state_resample_rows = []
                     self.state_timer_cycles = 0
                     self.state_control_update_count = [0] * len(UAV_NAMES)
                     self.state_skip_count = [0] * len(UAV_NAMES)
@@ -1722,9 +1776,72 @@ class ResilientTrajectoryController:
             pose, velocity, source,
         )
         self.latest_state_snapshots[index] = snapshot
+        # Keep the legacy snapshot path alive even if a simulator startup
+        # packet contains a transient non-finite field.  Such a packet is
+        # not eligible for R11 interpolation, but it must not terminate the
+        # odometry callback thread or change OFF-mode behavior.
+        try:
+            self.r11_state_resamplers[index].push(TimestampedState(
+                stamp=source_time,
+                position=(
+                    float(pose.pose.position.x),
+                    float(pose.pose.position.y),
+                    float(pose.pose.position.z),
+                ),
+                velocity=(
+                    float(velocity.twist.linear.x),
+                    float(velocity.twist.linear.y),
+                    float(velocity.twist.linear.z),
+                ),
+                quaternion=(
+                    float(pose.pose.orientation.x),
+                    float(pose.pose.orientation.y),
+                    float(pose.pose.orientation.z),
+                    float(pose.pose.orientation.w),
+                ),
+                seq=snapshot.seq,
+                receive_time=receive_time.to_sec(),
+            ))
+        except (TypeError, ValueError):
+            pass
         self.local_poses[index] = pose
         self.local_velocities[index] = velocity
         self.velocity_receive_stamps[index] = receive_time
+
+    def _r11_resampled_snapshot(self, index, raw_snapshot):
+        """Return a causal first-order state sample for R11-B.
+
+        The interpolation operates on complete pose/twist samples with the
+        same source timestamp.  It is intentionally outside the controller
+        equations and is bypassed entirely when ``r11_state_fix_mode=OFF``.
+        """
+        if (raw_snapshot is None
+                or self.r11_state_fix_mode != "TIMESTAMP_RESAMPLE"):
+            return raw_snapshot, None
+        sampled = self.r11_state_resamplers[index].sample()
+        if sampled is None:
+            return raw_snapshot, None
+        state = sampled.state
+        pose = copy.deepcopy(raw_snapshot.pose)
+        velocity = copy.deepcopy(raw_snapshot.velocity)
+        stamp = rospy.Time.from_sec(float(state.stamp))
+        pose.header.stamp = stamp
+        velocity.header.stamp = stamp
+        pose.pose.position.x = float(state.position[0])
+        pose.pose.position.y = float(state.position[1])
+        pose.pose.position.z = float(state.position[2])
+        pose.pose.orientation.x = float(state.quaternion[0])
+        pose.pose.orientation.y = float(state.quaternion[1])
+        pose.pose.orientation.z = float(state.quaternion[2])
+        pose.pose.orientation.w = float(state.quaternion[3])
+        velocity.twist.linear.x = float(state.velocity[0])
+        velocity.twist.linear.y = float(state.velocity[1])
+        velocity.twist.linear.z = float(state.velocity[2])
+        return AtomicStateSnapshot(
+            raw_snapshot.seq, stamp,
+            raw_snapshot.recv_time, pose, velocity,
+            "timestamp_resample",
+        ), sampled
 
     def _odom_callback(self, message, index):
         """Build one atomic state from MAVROS local_position/odom."""
@@ -4095,6 +4212,71 @@ class ResilientTrajectoryController:
             if len(self.alignment_phase_rows) > 200000:
                 del self.alignment_phase_rows[:-200000]
 
+    def _record_r11_state_resample_rows(
+            self, now, sim_time, raw_snapshots, resampled_snapshots,
+            metadata):
+        """Buffer raw-vs-consumed state facts for R11-B offline analysis."""
+        rows = []
+        for index in self.controlled_uav_ids:
+            raw = raw_snapshots[index]
+            consumed = resampled_snapshots[index]
+            if raw is None or consumed is None:
+                continue
+            raw_stamp = raw.stamp.to_sec()
+            consumed_stamp = consumed.stamp.to_sec()
+            source_dt_ms = float("nan")
+            alpha = float("nan")
+            lower_seq = -1
+            upper_seq = -1
+            used_interpolation = 0
+            history_clamped = 0
+            if metadata is not None and metadata[index] is not None:
+                detail = metadata[index]
+                lower_seq = detail.lower_seq
+                upper_seq = detail.upper_seq
+                alpha = detail.alpha
+                used_interpolation = int(detail.used_interpolation)
+                history_clamped = int(detail.clamped_to_history)
+                history = self.r11_state_resamplers[index].history
+                if len(history) >= 2:
+                    source_dt_ms = 1000.0 * (
+                        history[-1].stamp - history[-2].stamp)
+            raw_position = (
+                raw.pose.pose.position.x,
+                raw.pose.pose.position.y,
+                raw.pose.pose.position.z,
+            )
+            consumed_position = (
+                consumed.pose.pose.position.x,
+                consumed.pose.pose.position.y,
+                consumed.pose.pose.position.z,
+            )
+            raw_velocity = (
+                raw.velocity.twist.linear.x,
+                raw.velocity.twist.linear.y,
+                raw.velocity.twist.linear.z,
+            )
+            consumed_velocity = (
+                consumed.velocity.twist.linear.x,
+                consumed.velocity.twist.linear.y,
+                consumed.velocity.twist.linear.z,
+            )
+            rows.append([
+                now.to_sec(), float(sim_time), index + 1,
+                self.r11_state_fix_mode, raw.seq, raw_stamp,
+                consumed_stamp,
+                1000.0 * max(0.0, now.to_sec() - raw_stamp),
+                1000.0 * max(0.0, now.to_sec() - consumed_stamp),
+                source_dt_ms, alpha, lower_seq, upper_seq,
+                used_interpolation, history_clamped,
+            ] + list(raw_position) + list(consumed_position)
+              + list(raw_velocity) + list(consumed_velocity))
+        if rows:
+            with self.timing_rows_lock:
+                self.r11_state_resample_rows.extend(rows)
+                if len(self.r11_state_resample_rows) > 200000:
+                    del self.r11_state_resample_rows[:-200000]
+
     def _write_timing_csv(self):
         """Flush the diagnostic timing buffer once, after ROS callbacks stop."""
         if not self.timing_output_dir:
@@ -4113,10 +4295,18 @@ class ResilientTrajectoryController:
                 formation_edge_rows = list(self.formation_edge_rows)
                 state_continuity_rows = list(self.state_continuity_rows)
                 alignment_phase_rows = list(self.alignment_phase_rows)
+                r11_state_resample_rows = list(self.r11_state_resample_rows)
             with open(path, "w", newline="", encoding="utf-8") as stream:
                 writer = csv.writer(stream)
                 writer.writerow(STATE_CHAIN_TIMING_COLUMNS)
                 writer.writerows(rows)
+            r11_path = os.path.join(
+                self.timing_output_dir,
+                "r11_state_resample_diagnostics.csv")
+            with open(r11_path, "w", newline="", encoding="utf-8") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(R11_STATE_RESAMPLE_COLUMNS)
+                writer.writerows(r11_state_resample_rows)
             for filename, columns, diagnostic_rows in (
                     ("network_timing_diagnostics.csv",
                      NETWORK_TIMING_COLUMNS, network_rows),
@@ -4224,12 +4414,13 @@ class ResilientTrajectoryController:
         # holds its previous command; it never recomputes the control law from
         # an old position/velocity pair.
         with self.state_lock:
-            snapshots = [
+            raw_snapshots = [
                 self.latest_state_snapshots[index]
                 for index in range(len(UAV_NAMES))
             ]
             snapshot_sequences = list(self.state_snapshot_sequences)
             last_used_sequences = list(self.last_used_snapshot_sequences)
+        snapshots = list(raw_snapshots)
         controlled_snapshots = [
             snapshots[index] for index in self.controlled_uav_ids
         ]
@@ -4260,6 +4451,8 @@ class ResilientTrajectoryController:
                         bool(new_flags[index]), False, True)
             self._publish_snapshot_diagnostics(
                 now, snapshots, new_flags, control_updated=False)
+            self._record_r11_state_resample_rows(
+                now, sim_time, raw_snapshots, snapshots, None)
             self._record_r10_2_alignment_phase(
                 now, sim_time, tick_index, tick_parity, snapshots, new_flags,
                 None, controller_dt_ms, control_updated=0)
@@ -4288,6 +4481,19 @@ class ResilientTrajectoryController:
                 del self.state_inter_uav_skew_samples[:-5000]
             for index in self.controlled_uav_ids:
                 self.state_control_update_count[index] += 1
+            if self.r11_state_fix_mode == "TIMESTAMP_RESAMPLE":
+                resampled = []
+                resample_metadata = []
+                for index, raw_snapshot in enumerate(raw_snapshots):
+                    fixed_snapshot, metadata = self._r11_resampled_snapshot(
+                        index, raw_snapshot)
+                    resampled.append(fixed_snapshot)
+                    resample_metadata.append(metadata)
+                snapshots = resampled
+            else:
+                resample_metadata = None
+        self._record_r11_state_resample_rows(
+            now, sim_time, raw_snapshots, snapshots, resample_metadata)
         poses = [
             copy.deepcopy(snapshot.pose) if snapshot is not None else None
             for snapshot in snapshots

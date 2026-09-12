@@ -16,6 +16,10 @@
   <!-- R11-A: standalone raw state-chain recorder (Gazebo -> PX4 -> MAVROS ->
        controller raw -> formation error).  Diagnostic-only; default off. -->
   <arg name="r11_diagnostics_enabled" default="false" />
+  <!-- R11-B diagnostic/fix switch. OFF is the frozen legacy behavior. -->
+  <arg name="r11_state_fix_mode" default="OFF" />
+  <arg name="r11_state_resample_delay" default="0.009" />
+  <arg name="r11_state_history_size" default="4" />
   <arg name="controller_mode" default="2" />
   <arg name="dt_speed_test_mode" default="OFF" />
   <arg name="dt_thrust_trim_norm" default="0.369" />
@@ -167,6 +171,9 @@
          one atomic pose+velocity state; pose/velocity pairing is fallback. -->
     <param name="state_snapshot_source" value="odom" />
     <param name="state_snapshot_slop" value="0.004" />
+    <param name="r11_state_fix_mode" value="$(arg r11_state_fix_mode)" />
+    <param name="r11_state_resample_delay" value="$(arg r11_state_resample_delay)" />
+    <param name="r11_state_history_size" value="$(arg r11_state_history_size)" />
     <param name="timing_output_dir" value="$(arg timing_output_dir)" />
     <param name="r9_diagnostics_enabled" value="$(arg r9_diagnostics_enabled)" />
     <param name="r10_diagnostics_enabled" value="$(arg r10_diagnostics_enabled)" />

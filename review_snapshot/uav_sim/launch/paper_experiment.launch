@@ -19,6 +19,9 @@
   <arg name="r10_diagnostics_enabled" default="false" />
   <arg name="r10_2_diagnostics_enabled" default="false" />
   <arg name="r11_diagnostics_enabled" default="false" />
+  <arg name="r11_state_fix_mode" default="OFF" />
+  <arg name="r11_state_resample_delay" default="0.009" />
+  <arg name="r11_state_history_size" default="4" />
   <!-- 0 uses the scenario duration; positive values are bounded validation runs. -->
   <arg name="run_duration" default="0.0" />
   <arg name="dt_speed_test_mode" default="OFF" />
@@ -73,6 +76,9 @@
     <arg name="r10_diagnostics_enabled" value="$(arg r10_diagnostics_enabled)" />
     <arg name="r10_2_diagnostics_enabled" value="$(arg r10_2_diagnostics_enabled)" />
     <arg name="r11_diagnostics_enabled" value="$(arg r11_diagnostics_enabled)" />
+    <arg name="r11_state_fix_mode" value="$(arg r11_state_fix_mode)" />
+    <arg name="r11_state_resample_delay" value="$(arg r11_state_resample_delay)" />
+    <arg name="r11_state_history_size" value="$(arg r11_state_history_size)" />
     <arg name="dt_speed_test_mode" value="$(arg dt_speed_test_mode)" />
     <arg name="prediction_limit" value="$(arg prediction_limit)" />
     <arg name="fault_compensation_mode" value="$(arg fault_compensation_mode)" />
