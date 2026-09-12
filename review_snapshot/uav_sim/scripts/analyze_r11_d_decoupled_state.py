@@ -316,7 +316,12 @@ def plot_diagnostics(runs, metrics, out_dir, begin, end):
         fig, axes = plt.subplots(4, 3 if kind != "formation" else 1,
                                  figsize=(15, 10) if kind != "formation" else (13, 9),
                                  sharex=True)
-        axes = np.atleast_2d(axes)
+        # ``plt.subplots(4, 1)`` returns a 1-D array, while the multi-column
+        # spectra return a 2-D array.  Normalize both to [UAV, signal] so the
+        # common indexing below remains valid.
+        axes = np.asarray(axes)
+        if axes.ndim == 1:
+            axes = axes[:, None]
         for label, run in runs:
             for i, uav in enumerate(UAVS):
                 if kind == "formation":

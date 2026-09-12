@@ -1,0 +1,53 @@
+overall_pass: false
+runs:
+  Baseline_M:
+    valid: true
+    path: /home/lu/uav_sim_results/R11_D_decoupled_state_ingest_control_20260912/baseline_M
+    success: true
+    approach_abort: false
+    source_mode: SOURCE_SIDE_FIXED
+    consumption_mode: LEGACY_FRESH_SEQ_GATE
+    formal_written_samples:
+    - 4500
+    - 4500
+    - 4500
+    - 4500
+  Fixed_M:
+    valid: true
+    path: /home/lu/uav_sim_results/R11_D_decoupled_state_ingest_control_20260912/fixed_M
+    success: true
+    approach_abort: false
+    source_mode: SOURCE_SIDE_FIXED
+    consumption_mode: LATEST_VALID_SNAPSHOT
+    formal_written_samples:
+    - 4500
+    - 4500
+    - 4500
+    - 4500
+  Baseline_N:
+    valid: true
+    path: /home/lu/uav_sim_results/R11_D_decoupled_state_ingest_control_20260912/baseline_N
+    success: true
+    approach_abort: false
+    source_mode: SOURCE_SIDE_FIXED
+    consumption_mode: LEGACY_FRESH_SEQ_GATE
+    formal_written_samples:
+    - 4500
+    - 4500
+    - 4500
+    - 4500
+  Fixed_N:
+    valid: true
+    path: /home/lu/uav_sim_results/R11_D_decoupled_state_ingest_control_20260912/fixed_N
+    success: true
+    approach_abort: false
+    source_mode: SOURCE_SIDE_FIXED
+    consumption_mode: LATEST_VALID_SNAPSHOT
+    formal_written_samples:
+    - 4500
+    - 4500
+    - 4500
+    - 4500
+window_s:
+- 8.0
+- 90.0
