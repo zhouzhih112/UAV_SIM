@@ -4,6 +4,7 @@
   <arg name="scenario" default="combined" />
   <arg name="controller_mode" default="2" />
   <arg name="paper_rftcc_mode" default="OFF" />
+  <arg name="r17_1_speed_provenance_enabled" default="false" />
   <arg name="seed" default="1" />
   <arg name="run_id" default="manual_run" />
   <arg name="results_root" default="$(env HOME)/uav_sim_results" />
@@ -156,6 +157,8 @@
     <arg name="speed_actuation_mode" value="$(arg speed_actuation_mode)" />
     <arg name="controller_mode" value="$(arg controller_mode)" />
     <arg name="paper_rftcc_mode" value="$(arg paper_rftcc_mode)" />
+    <arg name="r17_1_speed_provenance_enabled"
+         value="$(arg r17_1_speed_provenance_enabled)" />
     <arg name="record_gazebo_actual" value="false" />
     <arg name="seed" value="$(arg seed)" />
     <arg name="px4_work_root" value="$(arg px4_work_root)" />
@@ -179,6 +182,8 @@
     <param name="scenario" value="$(arg scenario)" />
     <param name="controller_mode" value="$(arg controller_mode)" />
     <param name="paper_rftcc_mode" value="$(arg paper_rftcc_mode)" />
+    <param name="r17_1_speed_provenance_enabled"
+           value="$(arg r17_1_speed_provenance_enabled)" />
     <param name="seed" value="$(arg seed)" />
     <param name="run_id" value="$(arg run_id)" />
     <param name="results_root" value="$(arg results_root)" />

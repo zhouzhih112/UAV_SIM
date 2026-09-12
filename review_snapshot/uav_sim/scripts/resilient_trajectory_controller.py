@@ -308,6 +308,24 @@ PAPER_LINK_WEIGHT_COLUMNS = (
     "time", "receiver", "sender", "a_actual", "a_hat", "ea",
     "a_hat_dot", "p", "q", "c1", "c2",
 )
+R17_1_SPEED_PROVENANCE_COLUMNS = (
+    "mission_time", "ros_time", "uav_id", "V_ref_excel",
+    "velocity_command_raw_x", "velocity_command_raw_y", "Vd_raw",
+    "velocity_command_limited_x", "velocity_command_limited_y",
+    "Vd_limited", "V_actual_ground", "V_air", "V_air_valid",
+    "speed_error_to_reference", "speed_error_to_command",
+    "command_speed_correction_raw", "command_speed_correction_limited",
+    "minimum_speed", "maximum_speed", "speed_clamp_active",
+    "minimum_speed_clamp_active", "maximum_speed_clamp_active",
+    "tracking_error_x", "tracking_error_y", "tracking_error_norm",
+    "paper_tracking_error_x", "paper_tracking_error_y",
+    "paper_tracking_error_h", "paper_tracking_error_norm",
+    "paper_graph_error_x", "paper_graph_error_y", "paper_graph_error_h",
+    "paper_graph_error_norm", "legacy_formation_error_norm",
+    "thrust_raw", "thrust_limited", "thrust_applied",
+    "thrust_limit_active", "thrust_rate_limit_active",
+    "controller_dt_ms", "control_updated", "command_held",
+)
 
 # R10 formation-error provenance: per-edge forensic decomposition.  Rows are
 # buffered in memory and flushed once at shutdown (never from the 50 Hz
@@ -521,6 +539,7 @@ class ResilientTrajectoryController:
         self.scenario_name = str(rospy.get_param(
             "/uav_sim/experiment/scenario", "combined")).strip().lower()
         self.sim_time = 0.0
+        self.last_paper_graph_errors = [None] * len(UAV_NAMES)
         self.references = [None] * len(UAV_NAMES)
         self.reference_stamps = [None] * len(UAV_NAMES)
         self.reference_kinematics = [None] * len(UAV_NAMES)
@@ -722,6 +741,9 @@ class ResilientTrajectoryController:
         self.r16_formation_deadband_diagnostics_enabled = bool(rospy.get_param(
             "~r16_formation_deadband_diagnostics_enabled", False))
         self.r16_formation_deadband_rows = []
+        self.r17_1_speed_provenance_enabled = bool(rospy.get_param(
+            "~r17_1_speed_provenance_enabled", False))
+        self.r17_1_speed_provenance_rows = []
         self.paper_reference_graph_rows = []
         self.paper_edge_error_rows = []
         self.paper_link_weight_rows = []
@@ -1672,8 +1694,10 @@ class ResilientTrajectoryController:
                     self.paper_reference_graph_rows = []
                     self.paper_edge_error_rows = []
                     self.paper_link_weight_rows = []
+                    self.r17_1_speed_provenance_rows = []
                 if self.paper_rftcc_mode == PAPER_GRAPH_ONLY:
                     self.paper_graph_core = PaperGraphDiagnosticCore()
+                self.last_paper_graph_errors = [None] * len(UAV_NAMES)
                 if self.r10_diagnostics_enabled:
                     with self.timing_rows_lock:
                         self.formation_edge_rows = []
@@ -3213,6 +3237,10 @@ class ResilientTrajectoryController:
             # continues to use the existing tuple and limiter sequence.
             velocity_command_raw = tuple(velocity_command)
 
+            speed_clamp_active = False
+            minimum_speed_clamp_active = False
+            maximum_speed_clamp_active = False
+
             # Additional filtered derivative damping.
             #
             # Existing controller:
@@ -3243,6 +3271,12 @@ class ResilientTrajectoryController:
                     self.minimum_speed,
                     self.maximum_speed,
                 )
+                minimum_speed_clamp_active = (
+                    horizontal_speed < self.minimum_speed - 1.0e-12)
+                maximum_speed_clamp_active = (
+                    horizontal_speed > self.maximum_speed + 1.0e-12)
+                speed_clamp_active = (
+                    minimum_speed_clamp_active or maximum_speed_clamp_active)
                 scale = limited_speed / horizontal_speed
                 velocity_command[0] *= scale
                 velocity_command[1] *= scale
@@ -3251,6 +3285,9 @@ class ResilientTrajectoryController:
 
         if mode == MODE_FEEDFORWARD:
             velocity_command_raw = tuple(velocity_command)
+            speed_clamp_active = False
+            minimum_speed_clamp_active = False
+            maximum_speed_clamp_active = False
 
         height_error = actual_position[2] - reference_position[2]
         performance_boost_active = (
@@ -3297,6 +3334,15 @@ class ResilientTrajectoryController:
                     limited_speed = clamp(
                         horizontal_speed, self.minimum_speed, self.maximum_speed
                     )
+                    minimum_speed_clamp_active = (
+                        minimum_speed_clamp_active
+                        or horizontal_speed < self.minimum_speed - 1.0e-12)
+                    maximum_speed_clamp_active = (
+                        maximum_speed_clamp_active
+                        or horizontal_speed > self.maximum_speed + 1.0e-12)
+                    speed_clamp_active = (
+                        minimum_speed_clamp_active
+                        or maximum_speed_clamp_active)
                     scale = limited_speed / horizontal_speed
                     velocity_command[0] *= scale
                     velocity_command[1] *= scale
@@ -3625,9 +3671,12 @@ class ResilientTrajectoryController:
                     "UAV%d identification ABORT latched at %s; using trim",
                     index + 1, excitation_id,
                 )
+        thrust_raw_unlimited = float(adapter_thrust)
         target.thrust = clamp(
-            adapter_thrust, self.minimum_thrust, self.maximum_thrust
+            thrust_raw_unlimited, self.minimum_thrust, self.maximum_thrust
         )
+        thrust_limit_active = (
+            abs(target.thrust - thrust_raw_unlimited) > 1.0e-12)
         blend_alpha = 1.0
         authority_time = self.control_authority_activation_time
         pretrack = self.pretrack_commands[index]
@@ -3871,6 +3920,16 @@ class ResilientTrajectoryController:
             1000.0 * max(0.0, now.to_sec() - velocity_source_stamp.to_sec())
             if velocity_source_stamp is not None else float("nan")
         )
+        actual_ground_speed = math.hypot(
+            float(actual_velocity[0]), float(actual_velocity[1]))
+        raw_command_speed = math.hypot(
+            float(velocity_command_raw[0]), float(velocity_command_raw[1]))
+        limited_command_speed = math.hypot(
+            float(velocity_command[0]), float(velocity_command[1]))
+        paper_tracking_vector = tracking_vector
+        paper_graph_vector = self.last_paper_graph_errors[index]
+        if paper_graph_vector is None:
+            paper_graph_vector = (float("nan"),) * 3
         control_values = {
             "mission_time": float(sim_time), "ros_time": now.to_sec(),
             "uav_id": index + 1, "controller_dt_ms": float(controller_dt_ms),
@@ -3913,6 +3972,20 @@ class ResilientTrajectoryController:
             "actual_velocity_norm": actual_velocity_norm,
             "actual_speed": actual_speed, "desired_speed": speed_command,
             "speed_error": actual_speed - speed_command,
+            "V_ref_excel": float(reference["V"]),
+            "Vd_raw": raw_command_speed,
+            "Vd_limited": limited_command_speed,
+            "V_actual_ground": actual_ground_speed,
+            "speed_error_to_reference": actual_ground_speed - float(reference["V"]),
+            "speed_error_to_command": actual_ground_speed - limited_command_speed,
+            "command_speed_correction_raw": raw_command_speed - float(reference["V"]),
+            "command_speed_correction_limited": limited_command_speed - float(reference["V"]),
+            "minimum_speed_clamp_active": 1 if minimum_speed_clamp_active else 0,
+            "maximum_speed_clamp_active": 1 if maximum_speed_clamp_active else 0,
+            "speed_clamp_active": 1 if speed_clamp_active else 0,
+            "minimum_speed": self.minimum_speed,
+            "maximum_speed": self.maximum_speed,
+            "V_air": float("nan"), "V_air_valid": 0,
             "desired_heading_raw": desired_heading_raw,
             "desired_heading_wrapped": desired_heading_wrapped,
             "actual_heading": actual_chi,
@@ -3937,8 +4010,11 @@ class ResilientTrajectoryController:
             "r_actual": self.body_rates[index][2],
             "desired_gamma": gamma_command, "actual_gamma": actual_gamma,
             "alpha_command": applied_alpha, "alpha_actual": actual_alpha,
-            "altitude": actual_position[2], "thrust_raw": adapter_thrust,
+            "altitude": actual_position[2], "thrust_raw": thrust_raw_unlimited,
             "thrust_limited": target.thrust,
+            "thrust_applied": target.thrust,
+            "thrust_limit_active": 1 if thrust_limit_active else 0,
+            "thrust_rate_limit_active": 0,
             "derivative_raw_x": derivative_diag["raw"][0],
             "derivative_raw_y": derivative_diag["raw"][1],
             "derivative_filtered_x": derivative_diag["filtered"][0],
@@ -4003,12 +4079,23 @@ class ResilientTrajectoryController:
             "velocity_gain": self.velocity_gain,
             "control_updated": 1,
             "command_held": 0,
+            "paper_tracking_error_x": paper_tracking_vector[0],
+            "paper_tracking_error_y": paper_tracking_vector[1],
+            "paper_tracking_error_h": paper_tracking_vector[2],
+            "paper_tracking_error_norm": math.sqrt(sum(
+                value * value for value in paper_tracking_vector)),
+            "paper_graph_error_x": paper_graph_vector[0],
+            "paper_graph_error_y": paper_graph_vector[1],
+            "paper_graph_error_h": paper_graph_vector[2],
+            "paper_graph_error_norm": math.sqrt(sum(
+                value * value for value in paper_graph_vector)),
         }
         self._record_r9_control_execution(control_values)
         self._record_r13_control_chain(control_values)
         self._record_r14_velocity_command(control_values)
         self._record_r15_command_slew(control_values)
         self._record_r16_formation_deadband(control_values)
+        self._record_r17_1_speed_provenance(control_values)
         self.formal_command_diagnostic_publishers[index].publish(
             Float64MultiArray(data=[
                 now.to_sec(), 1.0 if self.experiment_active else 0.0,
@@ -4453,6 +4540,17 @@ class ResilientTrajectoryController:
             self.r16_formation_deadband_rows.append(row)
             if len(self.r16_formation_deadband_rows) > 100000:
                 del self.r16_formation_deadband_rows[:-100000]
+
+    def _record_r17_1_speed_provenance(self, values):
+        """Buffer opt-in Vref -> command -> ground-speed provenance."""
+        if not self.r17_1_speed_provenance_enabled or not self.experiment_active:
+            return
+        row = [values.get(name, float("nan"))
+               for name in R17_1_SPEED_PROVENANCE_COLUMNS]
+        with self.timing_rows_lock:
+            self.r17_1_speed_provenance_rows.append(row)
+            if len(self.r17_1_speed_provenance_rows) > 100000:
+                del self.r17_1_speed_provenance_rows[:-100000]
 
     def _record_r9_control_hold(self, index, now, sim_time,
                                 controller_dt_ms, target):
@@ -5317,6 +5415,8 @@ class ResilientTrajectoryController:
                     self.paper_reference_graph_rows)
                 paper_edge_error_rows = list(self.paper_edge_error_rows)
                 paper_link_weight_rows = list(self.paper_link_weight_rows)
+                r17_1_speed_provenance_rows = list(
+                    self.r17_1_speed_provenance_rows)
                 r12_coherent_rows = list(self.r12_coherent_rows)
                 r12_compute_rows = list(self.r12_compute_rows)
                 r12_publish_rows = list(self.r12_publish_rows)
@@ -5429,6 +5529,14 @@ class ResilientTrajectoryController:
                         writer = csv.writer(stream)
                         writer.writerow(columns)
                         writer.writerows(diagnostic_rows)
+            if self.r17_1_speed_provenance_enabled:
+                provenance_path = os.path.join(
+                    self.timing_output_dir, "r17_1_speed_provenance.csv")
+                with open(provenance_path, "w", newline="",
+                          encoding="utf-8") as stream:
+                    writer = csv.writer(stream)
+                    writer.writerow(R17_1_SPEED_PROVENANCE_COLUMNS)
+                    writer.writerows(r17_1_speed_provenance_rows)
             if self.r10_diagnostics_enabled:
                 for filename, columns, diagnostic_rows in (
                         ("formation_edge_diagnostics.csv",
@@ -5816,6 +5924,9 @@ class ResilientTrajectoryController:
                 rospy.logerr("PAPER_GRAPH_ONLY diagnostic aborted: %s", error)
                 return False
             with self.timing_rows_lock:
+                self.last_paper_graph_errors = [
+                    item["eg_total"] for item in paper_result["reference_rows"]
+                ]
                 for item in paper_result["reference_rows"]:
                     vectors = (
                         item["leader_position"], item["D_i0"],

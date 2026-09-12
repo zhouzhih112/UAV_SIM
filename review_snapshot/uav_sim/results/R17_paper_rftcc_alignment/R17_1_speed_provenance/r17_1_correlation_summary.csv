@@ -1,0 +1,13 @@
+uav_id,window,correction_vs_paper_tracking_norm,correction_vs_paper_graph_norm,correction_vs_legacy_formation_norm,along_track_correlation
+1,0_8,-0.8960586857022584,-0.2602225741951437,nan,unavailable_not_logged
+1,8_30,-0.4384708175844614,0.06760256426331639,nan,unavailable_not_logged
+1,20_30,-0.06436101926937762,-0.0358964148170102,nan,unavailable_not_logged
+2,0_8,-0.9012609034177175,-0.9056868018016392,nan,unavailable_not_logged
+2,8_30,-0.4442827188149849,-0.45362747166838124,nan,unavailable_not_logged
+2,20_30,-0.08689508210682038,-0.118429471440392,nan,unavailable_not_logged
+3,0_8,-0.9104805315878028,-0.9169294496152768,nan,unavailable_not_logged
+3,8_30,-0.4414992072358923,-0.44773651231730666,nan,unavailable_not_logged
+3,20_30,-0.0684462153093833,-0.06121390643275352,nan,unavailable_not_logged
+4,0_8,-0.895362199316114,-0.04016484575801018,nan,unavailable_not_logged
+4,8_30,-0.4322950411175381,0.2624948812505302,nan,unavailable_not_logged
+4,20_30,-0.07262858218479573,0.09980407661585007,nan,unavailable_not_logged

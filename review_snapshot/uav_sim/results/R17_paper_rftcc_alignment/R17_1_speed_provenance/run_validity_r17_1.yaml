@@ -1,0 +1,16 @@
+run_id: r17_1_speed_provenance_p80_seed13_30s
+success: true
+raw_rows: 5985
+unique_rows: 5932
+formal_manifest: /home/lu/uav_sim_results/r17_1_speed_provenance_p80_seed13_30s/manifest.yaml
+source_rate_hz: 80.0
+controller_rate_hz: 50.0
+publisher_rate_hz: 50.0
+ground_speed_definition: "hypot(MAVROS local velocity x,y)"
+airspeed_available: false
+doS: false
+fault: false
+lstm: false
+paper_graph_only: true
+eq34_gate: BLOCKED
+classification: A — formation/trajectory demand divergence (primary)
