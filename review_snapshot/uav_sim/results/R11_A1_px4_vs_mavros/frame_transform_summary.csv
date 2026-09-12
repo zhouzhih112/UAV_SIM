@@ -1,0 +1,9 @@
+run_id,uav_id,conversion,position_mapping,velocity_mapping,ulog_topic
+R11_nominal_E,1,PX4 NED -> ENU,x=+NED_y; y=+NED_x; z=-NED_z,vx=+NED_vy; vy=+NED_vx; vz=-NED_vz,vehicle_local_position
+R11_nominal_E,2,PX4 NED -> ENU,x=+NED_y; y=+NED_x; z=-NED_z,vx=+NED_vy; vy=+NED_vx; vz=-NED_vz,vehicle_local_position
+R11_nominal_E,3,PX4 NED -> ENU,x=+NED_y; y=+NED_x; z=-NED_z,vx=+NED_vy; vy=+NED_vx; vz=-NED_vz,vehicle_local_position
+R11_nominal_E,4,PX4 NED -> ENU,x=+NED_y; y=+NED_x; z=-NED_z,vx=+NED_vy; vy=+NED_vx; vz=-NED_vz,vehicle_local_position
+R11_nominal_F,1,PX4 NED -> ENU,x=+NED_y; y=+NED_x; z=-NED_z,vx=+NED_vy; vy=+NED_vx; vz=-NED_vz,vehicle_local_position
+R11_nominal_F,2,PX4 NED -> ENU,x=+NED_y; y=+NED_x; z=-NED_z,vx=+NED_vy; vy=+NED_vx; vz=-NED_vz,vehicle_local_position
+R11_nominal_F,3,PX4 NED -> ENU,x=+NED_y; y=+NED_x; z=-NED_z,vx=+NED_vy; vy=+NED_vx; vz=-NED_vz,vehicle_local_position
+R11_nominal_F,4,PX4 NED -> ENU,x=+NED_y; y=+NED_x; z=-NED_z,vx=+NED_vy; vy=+NED_vx; vz=-NED_vz,vehicle_local_position

@@ -1,0 +1,34 @@
+valid_for_r11_a1: true
+invalid_reasons: []
+scenario: nominal
+dos_enabled: false
+faults_enabled: false
+lstm_enabled: false
+controller_behavior_modified: false
+runs:
+- R11_nominal_E
+- R11_nominal_F
+window_mission_s:
+- 8.0
+- 88.0
+resampled_rate_hz: 100.0
+px4_internal_topic: vehicle_local_position
+classification: D. Output-rate / sampling alias
+strongest_uav: 1
+strongest_axis: x
+strongest_layer_amplitudes_24_26_hz:
+  gazebo: 0.0006027938750147357
+  px4_internal: 1.5551867686730453e-05
+  mavros: 0.028384512233620256
+  controller_raw: 0.028384512233620256
+strongest_residual_amplitudes_24_26_hz:
+  px4_minus_gazebo: 0.0006502062751114228
+  mavros_minus_px4: 0.029242501392445247
+  controller_raw_minus_mavros: 0.0
+strongest_mavros_header_rate_hz: 49.99999999999999
+strongest_mavros_header_amp_24_26_hz: 0.028384512233620256
+strongest_mavros_minus_px4_amp_24_26_hz: 0.028386845155418457
+strongest_alternating_residual_corr: 0.9668444194651411
+alias_classification_rule_passed: true
+ulog_timestamp_mapping: timestamp_us / 1e6 - manifest.experiment_start_ros_time
+frame_conversion: 'NED->ENU: x=y_ned, y=x_ned, z=-z_ned; same swap/sign for velocity'

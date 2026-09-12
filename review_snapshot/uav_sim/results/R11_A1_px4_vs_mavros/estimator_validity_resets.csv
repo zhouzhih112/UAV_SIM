@@ -1,0 +1,9 @@
+run_id,uav_id,ulog_topic,xy_valid_transitions,z_valid_transitions,v_xy_valid_transitions,v_z_valid_transitions,xy_reset_counter_transitions,z_reset_counter_transitions
+R11_nominal_E,1,vehicle_local_position,0,0,0,0,0,0
+R11_nominal_E,2,vehicle_local_position,0,0,0,0,0,0
+R11_nominal_E,3,vehicle_local_position,0,0,0,0,0,0
+R11_nominal_E,4,vehicle_local_position,0,0,0,0,0,0
+R11_nominal_F,1,vehicle_local_position,0,0,0,0,0,0
+R11_nominal_F,2,vehicle_local_position,0,0,0,0,0,0
+R11_nominal_F,3,vehicle_local_position,0,0,0,0,0,0
+R11_nominal_F,4,vehicle_local_position,0,0,0,0,0,0
