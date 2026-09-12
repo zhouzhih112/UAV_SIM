@@ -13,6 +13,9 @@
   <arg name="r9_diagnostics_enabled" default="false" />
   <arg name="r10_diagnostics_enabled" default="false" />
   <arg name="r10_2_diagnostics_enabled" default="false" />
+  <!-- R11-A: standalone raw state-chain recorder (Gazebo -> PX4 -> MAVROS ->
+       controller raw -> formation error).  Diagnostic-only; default off. -->
+  <arg name="r11_diagnostics_enabled" default="false" />
   <arg name="controller_mode" default="2" />
   <arg name="dt_speed_test_mode" default="OFF" />
   <arg name="dt_thrust_trim_norm" default="0.369" />
@@ -247,6 +250,14 @@
         pkg="uav_sim" type="gazebo_actual_recorder.py"
         name="gazebo_actual_recorder" output="screen" required="false">
     <param name="output_root" value="$(arg gazebo_export_root)" />
+  </node>
+
+  <!-- R11-A diagnostic recorder.  Subscribes only; publishes nothing. -->
+  <node if="$(arg r11_diagnostics_enabled)"
+        pkg="uav_sim" type="record_raw_state_chain_r11.py"
+        name="record_raw_state_chain_r11" output="screen" required="false">
+    <param name="output_dir" value="$(arg timing_output_dir)" />
+    <param name="rate_hz" value="200.0" />
   </node>
 
 </launch>

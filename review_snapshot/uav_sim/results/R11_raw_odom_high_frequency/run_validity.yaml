@@ -1,0 +1,20 @@
+valid_for_r11_a: true
+runs:
+- run_id: R11_nominal_run_1
+  scenario: nominal
+  dos_enabled: false
+  faults_enabled: false
+  lstm_enabled: false
+  r11_diagnostics_enabled: true
+  valid: true
+  raw_state_chain_csv: /home/lu/uav_sim_results/R11_nominal_E/timing/raw_state_chain_r11.csv
+  n_rows: 167400
+- run_id: R11_nominal_run_2
+  scenario: nominal
+  dos_enabled: false
+  faults_enabled: false
+  lstm_enabled: false
+  r11_diagnostics_enabled: true
+  valid: true
+  raw_state_chain_csv: /home/lu/uav_sim_results/R11_nominal_F/timing/raw_state_chain_r11.csv
+  n_rows: 168712
