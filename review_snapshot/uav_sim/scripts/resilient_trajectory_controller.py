@@ -240,6 +240,51 @@ STATE_CONTINUITY_COLUMNS = (
     "alignment_clamped",
 )
 
+# R10.2 alignment-phase / odd-even tick forensic.  One row per UAV per control
+# tick; the four-UAV group signature (seq/stamp/skew/new_mask) is repeated on
+# every row so the analyzer can study the all-four gate and the controller/
+# source phase relationship without touching the control law.  Diagnostics
+# only -- these buffers never feed the controller output.
+ALIGNMENT_PHASE_COLUMNS = (
+    "control_time", "mission_time",
+    "controller_tick_index", "controller_tick_parity",
+
+    "uav_id",
+
+    "snapshot_seq", "snapshot_seq_delta",
+
+    "source_stamp", "source_stamp_delta_ms",
+
+    "snapshot_receive_time",
+    "controller_minus_source_ms", "controller_minus_receive_ms",
+
+    "odom_callback_enter_time", "odom_callback_exit_time",
+    "callback_latency_ms", "controller_after_callback_ms",
+
+    "raw_position_x", "raw_position_y", "raw_position_z",
+
+    "velocity_x", "velocity_y", "velocity_z",
+
+    "alignment_requested_age_ms", "alignment_used_age_ms",
+    "alignment_clamped",
+
+    "alignment_delta_x", "alignment_delta_y", "alignment_delta_z",
+    "alignment_delta_norm",
+
+    "controller_position_x", "controller_position_y",
+    "controller_position_z",
+
+    "new_state_this_tick", "control_updated", "command_held",
+
+    "global_seq_uav1", "global_seq_uav2",
+    "global_seq_uav3", "global_seq_uav4",
+
+    "global_source_stamp_uav1", "global_source_stamp_uav2",
+    "global_source_stamp_uav3", "global_source_stamp_uav4",
+
+    "global_source_skew_ms", "new_mask",
+)
+
 
 class AtomicStateSnapshot:
     """Immutable-by-convention pose/velocity sample from one source stamp.
@@ -412,6 +457,15 @@ class ResilientTrajectoryController:
         self.r10_previous_self_state = [None] * len(UAV_NAMES)
         self.r10_previous_edge_state = {}
         self.r10_previous_network_source = {}
+        # R10.2 alignment-phase / odd-even tick forensic.  Buffers only; the
+        # recorded values never enter the control equations.  The tick index
+        # is incremented per active controller-timer callback so parity is
+        # the controller timer parity, not the snapshot sequence parity.
+        self.r10_2_diagnostics_enabled = bool(rospy.get_param(
+            "~r10_2_diagnostics_enabled", False))
+        self.r10_2_tick_index = 0
+        self.alignment_phase_rows = []
+        self.r10_2_previous_snapshot = [None] * len(UAV_NAMES)
         self.timing_rows_lock = threading.Lock()
         raw_timing_output_dir = rospy.get_param("~timing_output_dir", "")
         self.timing_output_dir = (
@@ -3927,6 +3981,120 @@ class ResilientTrajectoryController:
             if len(self.formation_edge_rows) > 200000:
                 del self.formation_edge_rows[:-200000]
 
+    def _record_r10_2_alignment_phase(
+            self, now, sim_time, tick_index, tick_parity, snapshots,
+            new_flags, actual_positions, controller_dt_ms, control_updated):
+        """Buffer one tick's odd/even alignment-phase signature for R10.2.
+
+        One row per UAV per control tick.  The per-UAV columns (source/seq/
+        callback timing and the causal-alignment delta) are read straight from
+        the immutable snapshot, so the hold path and the update path emit the
+        same row shape; ``actual_positions`` is None on a hold tick because
+        the controller held its previous command instead of recomputing a
+        position.  The four-UAV group signature is repeated on every row so
+        the analyzer can study the all-four gate.
+        """
+        if not self.r10_2_diagnostics_enabled:
+            return
+        # ``controller_dt_ms`` is accepted but not written to this CSV: the
+        # timer period is already recoverable from consecutive ``control_time``
+        # values, and the spec schema keeps the per-tick controller-interval
+        # signal out of the alignment-phase rows.
+        now_seconds = now.to_sec()
+        n = len(UAV_NAMES)
+        nan = float("nan")
+
+        global_seqs = [
+            snapshots[index].seq if snapshots[index] is not None else nan
+            for index in range(n)
+        ]
+        global_stamps = [
+            snapshots[index].stamp.to_sec()
+            if snapshots[index] is not None else nan
+            for index in range(n)
+        ]
+        finite_stamps = [
+            value for value in global_stamps if math.isfinite(value)
+        ]
+        global_skew_ms = (
+            1000.0 * (max(finite_stamps) - min(finite_stamps))
+            if finite_stamps else nan
+        )
+        new_mask = "".join(
+            "1" if new_flags[index] else "0" for index in range(n)
+        )
+        command_held = 0 if control_updated else 1
+
+        rows = []
+        for index in range(n):
+            snapshot = snapshots[index]
+            if snapshot is None:
+                continue
+            stamp = snapshot.stamp.to_sec()
+            recv = snapshot.recv_time.to_sec()
+            raw_local = self._pose_tuple(snapshot.pose)
+            velocity = self._velocity_tuple(snapshot.velocity)
+            requested_age = max(0.0, now_seconds - stamp)
+            used_age = min(requested_age, self.state_alignment_max_age)
+            clamped = requested_age > self.state_alignment_max_age + 1.0e-12
+            aligned_local = causal_align_position(
+                raw_local, velocity, stamp, now_seconds,
+                self.state_alignment_max_age)
+            alignment_delta = tuple(
+                aligned_local[axis] - raw_local[axis] for axis in range(3))
+            alignment_delta_norm = math.sqrt(sum(
+                value * value for value in alignment_delta))
+
+            previous = self.r10_2_previous_snapshot[index]
+            seq_delta = (
+                snapshot.seq - previous[0]
+                if previous is not None else nan)
+            stamp_delta_ms = (
+                1000.0 * (stamp - previous[1])
+                if previous is not None and stamp > previous[1] else nan)
+            self.r10_2_previous_snapshot[index] = (snapshot.seq, stamp)
+
+            callback_enter = self.last_odom_callback_enter_ros[index]
+            callback_exit = self.last_odom_callback_exit_ros[index]
+            callback_latency = self.last_odom_callback_latency_ms[index]
+            controller_after_callback_ms = (
+                1000.0 * (now_seconds - callback_exit)
+                if callback_exit is not None else nan)
+
+            controller_position = (
+                actual_positions[index]
+                if actual_positions is not None
+                and actual_positions[index] is not None
+                else (nan, nan, nan))
+
+            row = [
+                now_seconds, float(sim_time), tick_index, tick_parity,
+                index + 1,
+                snapshot.seq, seq_delta,
+                stamp, stamp_delta_ms,
+                recv,
+                1000.0 * (now_seconds - stamp),
+                1000.0 * (now_seconds - recv),
+                callback_enter if callback_enter is not None else nan,
+                callback_exit if callback_exit is not None else nan,
+                callback_latency if callback_latency is not None else nan,
+                controller_after_callback_ms,
+            ] + list(raw_local) + list(velocity) \
+              + [1000.0 * requested_age, 1000.0 * used_age,
+                 1 if clamped else 0] \
+              + list(alignment_delta) + [alignment_delta_norm] \
+              + list(controller_position) \
+              + [1 if new_flags[index] else 0,
+                 control_updated, command_held] \
+              + global_seqs + global_stamps \
+              + [global_skew_ms, new_mask]
+            rows.append(row)
+
+        with self.timing_rows_lock:
+            self.alignment_phase_rows.extend(rows)
+            if len(self.alignment_phase_rows) > 200000:
+                del self.alignment_phase_rows[:-200000]
+
     def _write_timing_csv(self):
         """Flush the diagnostic timing buffer once, after ROS callbacks stop."""
         if not self.timing_output_dir:
@@ -3944,6 +4112,7 @@ class ResilientTrajectoryController:
                 setpoint_timing_rows = list(self.setpoint_timing_rows)
                 formation_edge_rows = list(self.formation_edge_rows)
                 state_continuity_rows = list(self.state_continuity_rows)
+                alignment_phase_rows = list(self.alignment_phase_rows)
             with open(path, "w", newline="", encoding="utf-8") as stream:
                 writer = csv.writer(stream)
                 writer.writerow(STATE_CHAIN_TIMING_COLUMNS)
@@ -3988,6 +4157,15 @@ class ResilientTrajectoryController:
                         writer = csv.writer(stream)
                         writer.writerow(columns)
                         writer.writerows(diagnostic_rows)
+            if self.r10_2_diagnostics_enabled:
+                diagnostic_path = os.path.join(
+                    self.timing_output_dir,
+                    "alignment_phase_diagnostics.csv")
+                with open(diagnostic_path, "w", newline="",
+                          encoding="utf-8") as stream:
+                    writer = csv.writer(stream)
+                    writer.writerow(ALIGNMENT_PHASE_COLUMNS)
+                    writer.writerows(alignment_phase_rows)
             rospy.loginfo("State-chain timing CSV written: %s (%d rows)",
                           path, len(rows))
         except Exception as error:  # pragma: no cover - shutdown diagnostics
@@ -4001,6 +4179,9 @@ class ResilientTrajectoryController:
             if not self.replay_active or not self.control_authority_active:
                 return
             self.state_timer_cycles += 1
+            tick_index = self.r10_2_tick_index
+            self.r10_2_tick_index += 1
+            tick_parity = tick_index % 2
             # Frequency synchronization fix: measure the shared formation and
             # control clock in simulation time.  The actual control law keeps
             # its strict configured dt; these samples are diagnostic only.
@@ -4079,6 +4260,9 @@ class ResilientTrajectoryController:
                         bool(new_flags[index]), False, True)
             self._publish_snapshot_diagnostics(
                 now, snapshots, new_flags, control_updated=False)
+            self._record_r10_2_alignment_phase(
+                now, sim_time, tick_index, tick_parity, snapshots, new_flags,
+                None, controller_dt_ms, control_updated=0)
             self._hold_last_commands(now, controller_dt_ms, sim_time)
             return
 
@@ -4188,6 +4372,9 @@ class ResilientTrajectoryController:
                 self.state_alignment_max_age,
             )
             actual_velocities[index] = self._velocity_tuple(velocities[index])
+        self._record_r10_2_alignment_phase(
+            now, sim_time, tick_index, tick_parity, snapshots, new_flags,
+            actual_positions, controller_dt_ms, control_updated=1)
         reference_freshness = [
             stamp is not None and (now - stamp).to_sec() <= self.link_timeout
             for stamp in reference_stamps

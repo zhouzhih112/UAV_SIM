@@ -1,0 +1,7 @@
+dos_enabled: false
+faults_enabled: false
+lstm_enabled: false
+manifest_path: /home/lu/uav_sim_results/R10_2_nominal_D/manifest.yaml
+r10_2_diagnostics_enabled: true
+scenario: nominal
+valid: true

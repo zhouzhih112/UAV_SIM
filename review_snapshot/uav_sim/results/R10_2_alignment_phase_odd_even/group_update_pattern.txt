@@ -1,0 +1,74 @@
+# R10.2 all-four gate update/hold pattern
+# new_mask bits: UAV1 UAV2 UAV3 UAV4 (1 = new state)
+#
+tick_index  mission_time  new_mask  action
+450         8.0000       1111      -> update
+451         8.0200       1111      -> update
+452         8.0400       1111      -> update
+453         8.0600       1111      -> update
+454         8.0800       1111      -> update
+455         8.1000       1111      -> update
+456         8.1200       1111      -> update
+457         8.1400       1111      -> update
+458         8.1600       1111      -> update
+459         8.1800       1111      -> update
+460         8.2000       1111      -> update
+461         8.2200       1111      -> update
+462         8.2400       1111      -> update
+463         8.2600       1111      -> update
+464         8.2800       1111      -> update
+465         8.3000       1111      -> update
+466         8.3200       1111      -> update
+467         8.3400       1111      -> update
+468         8.3600       1111      -> update
+469         8.3800       1111      -> update
+470         8.4000       1111      -> update
+471         8.4200       1111      -> update
+472         8.4400       1111      -> update
+473         8.4600       1111      -> update
+474         8.4800       1111      -> update
+475         8.5000       1111      -> update
+476         8.5400       1111      -> update
+477         8.5400       1111      -> update
+478         8.5600       1111      -> update
+479         8.5800       1111      -> update
+480         8.6000       1111      -> update
+481         8.6200       1111      -> update
+482         8.6400       1111      -> update
+483         8.6600       1111      -> update
+484         8.6800       1111      -> update
+485         8.7000       1111      -> update
+486         8.7200       1111      -> update
+487         8.7400       1111      -> update
+488         8.7600       1111      -> update
+489         8.7800       1111      -> update
+490         8.8000       1111      -> update
+491         8.8200       1111      -> update
+492         8.8400       1111      -> update
+493         8.8600       1111      -> update
+494         8.8800       1111      -> update
+495         8.9000       1111      -> update
+496         8.9200       1111      -> update
+497         8.9400       1111      -> update
+498         8.9600       1111      -> update
+499         8.9800       1111      -> update
+500         9.0000       1111      -> update
+501         9.0200       1111      -> update
+502         9.0400       1111      -> update
+503         9.0600       1111      -> update
+504         9.0800       1111      -> update
+505         9.1000       1111      -> update
+506         9.1200       1111      -> update
+507         9.1400       1111      -> update
+508         9.1600       1111      -> update
+509         9.1800       1111      -> update
+... (further ticks elided; see summary below)
+
+# Summary
+ticks=4091 update=3927 hold=164 update_fraction=0.9599
+control_updated toggle_frac(adjacent)=0.0719 (1.0 => strict 1/0/1/0)
+# per-UAV new-state missing fraction (0 => never missing)
+UAV1 missing_frac=0.0144
+UAV2 missing_frac=0.0166
+UAV3 missing_frac=0.0144
+UAV4 missing_frac=0.0022

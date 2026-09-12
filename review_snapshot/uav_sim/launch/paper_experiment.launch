@@ -17,6 +17,7 @@
   <arg name="timing_output_dir" default="$(arg results_root)/$(arg run_id)/timing" />
   <arg name="r9_diagnostics_enabled" default="false" />
   <arg name="r10_diagnostics_enabled" default="false" />
+  <arg name="r10_2_diagnostics_enabled" default="false" />
   <!-- 0 uses the scenario duration; positive values are bounded validation runs. -->
   <arg name="run_duration" default="0.0" />
   <arg name="dt_speed_test_mode" default="OFF" />
@@ -69,6 +70,7 @@
     <arg name="timing_output_dir" value="$(arg timing_output_dir)" />
     <arg name="r9_diagnostics_enabled" value="$(arg r9_diagnostics_enabled)" />
     <arg name="r10_diagnostics_enabled" value="$(arg r10_diagnostics_enabled)" />
+    <arg name="r10_2_diagnostics_enabled" value="$(arg r10_2_diagnostics_enabled)" />
     <arg name="dt_speed_test_mode" value="$(arg dt_speed_test_mode)" />
     <arg name="prediction_limit" value="$(arg prediction_limit)" />
     <arg name="fault_compensation_mode" value="$(arg fault_compensation_mode)" />
