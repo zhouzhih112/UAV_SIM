@@ -25,6 +25,8 @@ Controller dt >30 ms: `40/2000` (2.00%); setpoint interval >30 ms: `91/2000` (4.
 
 The largest 30–40 s formation-error derivatives occur while the raw/limited bank and heading signals remain continuous. The event rows therefore do not establish a limiter-first or setpoint-first causal sequence.
 
+Representative event (UAV1, t≈30.24 s): formation error `0.174457 m` (previous control tick `0.061091 m`), while control-error norm is `0.117772 m`; raw/limited bank are `-1.6649/-1.6649 deg`, controller dt is `20.0 ms`, setpoint interval is `20.0 ms`, and both limiter flags are zero. The first observable jump is therefore in the formation/state-error signal, not in the heading/bank/setpoint chain.
+
 ## Heading-wrap and derivative checks
 
 Raw/wrapped heading consistency and derivative-vs-dt statistics are in `r9_control_execution_metrics.yaml`. No raw heading sample exceeded 300 degrees in the formal window.

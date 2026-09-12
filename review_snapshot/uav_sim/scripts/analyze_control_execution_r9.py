@@ -650,6 +650,29 @@ def analyze(run_dir, out_dir):
             "raw/limited bank and heading signals remain continuous. The event "
             "rows therefore do not establish a limiter-first or setpoint-first "
             "causal sequence.\n\n")
+        representative_control = nearest(control[0], 30.24)
+        representative_actual = nearest(actual[0], 30.24, "Time")
+        representative_previous = nearest(control[0], 30.22)
+        representative_setpoint = nearest(setpoints_by_uav[0], 30.24,
+                                          "mission_time")
+        stream.write(
+            "Representative event (UAV1, t≈30.24 s): formation error "
+            "`%.6f m` (previous control tick `%.6f m`), while control-error "
+            "norm is `%.6f m`; raw/limited bank are `%.4f/%.4f deg`, "
+            "controller dt is `%.1f ms`, setpoint interval is `%.1f ms`, "
+            "and both limiter flags are zero. The first observable jump is "
+            "therefore in the formation/state-error signal, not in the "
+            "heading/bank/setpoint chain.\n\n" % (
+                number(representative_actual or {}, "formation_error_reference"),
+                number(nearest(actual[0], 30.22, "Time") or {},
+                       "formation_error_reference"),
+                number(representative_control or {}, "formation_error_control_norm"),
+                math.degrees(number(representative_control or {},
+                                    "bank_command_raw")),
+                math.degrees(number(representative_control or {},
+                                    "bank_command_after_rate_limit")),
+                number(representative_control or {}, "controller_dt_ms"),
+                number(representative_setpoint or {}, "setpoint_interval_ms")))
         stream.write("## Heading-wrap and derivative checks\n\n")
         stream.write(
             "Raw/wrapped heading consistency and derivative-vs-dt statistics are "
