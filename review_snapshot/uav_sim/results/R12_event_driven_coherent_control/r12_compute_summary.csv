@@ -1,0 +1,6 @@
+metric,value
+compute_count,5052
+compute_rate_hz,56.13333333333333
+compute_exec_p95_ms,26.10541245012427
+compute_exec_p99_ms,35.53826485025636
+pending_overwrite_count_final,13866

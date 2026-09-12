@@ -31,6 +31,11 @@
   <arg name="r11c_source_feedback_rate" default="125.0" />
   <!-- R11-D: decouple high-rate atomic state ingest from the 50 Hz consumer. -->
   <arg name="r11d_state_consumption_mode" default="LEGACY_FRESH_SEQ_GATE" />
+  <arg name="r12_event_driven_coherent_control" default="false" />
+  <arg name="r12_sync_history_size" default="6" />
+  <arg name="r12_sync_max_wait" default="0.020" />
+  <arg name="r12_sync_max_bracket" default="0.020" />
+  <arg name="r12_publish_rate" default="50.0" />
   <!-- 0 uses the scenario duration; positive values are bounded validation runs. -->
   <arg name="run_duration" default="0.0" />
   <arg name="dt_speed_test_mode" default="OFF" />
@@ -96,6 +101,11 @@
     <arg name="r11c_state_source_mode" value="$(arg r11c_state_source_mode)" />
     <arg name="r11c_source_feedback_rate" value="$(arg r11c_source_feedback_rate)" />
     <arg name="r11d_state_consumption_mode" value="$(arg r11d_state_consumption_mode)" />
+    <arg name="r12_event_driven_coherent_control" value="$(arg r12_event_driven_coherent_control)" />
+    <arg name="r12_sync_history_size" value="$(arg r12_sync_history_size)" />
+    <arg name="r12_sync_max_wait" value="$(arg r12_sync_max_wait)" />
+    <arg name="r12_sync_max_bracket" value="$(arg r12_sync_max_bracket)" />
+    <arg name="r12_publish_rate" value="$(arg r12_publish_rate)" />
     <arg name="dt_speed_test_mode" value="$(arg dt_speed_test_mode)" />
     <arg name="prediction_limit" value="$(arg prediction_limit)" />
     <arg name="fault_compensation_mode" value="$(arg fault_compensation_mode)" />
@@ -151,6 +161,11 @@
     <param name="run_duration" value="$(arg run_duration)" />
     <param name="r11d_state_consumption_mode" value="$(arg r11d_state_consumption_mode)" />
     <param name="r11e_ingress_enabled" value="$(arg r11e_ingress_enabled)" />
+    <param name="r12_event_driven_coherent_control" value="$(arg r12_event_driven_coherent_control)" />
+    <param name="r12_sync_history_size" value="$(arg r12_sync_history_size)" />
+    <param name="r12_sync_max_wait" value="$(arg r12_sync_max_wait)" />
+    <param name="r12_sync_max_bracket" value="$(arg r12_sync_max_bracket)" />
+    <param name="r12_publish_rate" value="$(arg r12_publish_rate)" />
     <param name="transition_timeout" value="240.0" />
     <param name="attitude_id_config" value="$(arg attitude_id_config)" />
     <param name="attitude_id_excitation_enabled" value="$(arg attitude_id_excitation_enabled)" />

@@ -688,6 +688,16 @@ class PaperExperiment:
             )).strip().upper(),
             "r11e_ingress_enabled": bool(rospy.get_param(
                 "~r11e_ingress_enabled", False)),
+            "r12_event_driven_coherent_control": bool(rospy.get_param(
+                "~r12_event_driven_coherent_control", False)),
+            "r12_sync_history_size": int(rospy.get_param(
+                "~r12_sync_history_size", 6)),
+            "r12_sync_max_wait_s": float(rospy.get_param(
+                "~r12_sync_max_wait", 0.020)),
+            "r12_sync_max_bracket_s": float(rospy.get_param(
+                "~r12_sync_max_bracket", 0.020)),
+            "r12_publish_rate_hz": float(rospy.get_param(
+                "~r12_publish_rate", 50.0)),
             "evaluation_start_time_s": self.evaluation_start_time,
             "gazebo_seed": self.seed,
             "started_utc": self.run_started_utc.isoformat(),

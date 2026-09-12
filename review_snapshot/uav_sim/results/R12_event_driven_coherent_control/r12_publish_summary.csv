@@ -1,0 +1,8 @@
+metric,value
+publish_count,4500
+publish_rate_hz,50.0
+publish_interval_p95_ms,20.000000000010232
+publish_interval_p99_ms,24.00000000000091
+command_compute_age_p95_ms,204.00000000000773
+command_measurement_age_p95_ms,228.00000000000864
+setpoint_reused_percent,24.711111111111112

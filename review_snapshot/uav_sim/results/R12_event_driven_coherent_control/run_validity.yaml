@@ -1,0 +1,28 @@
+run: /home/lu/uav_sim_results/r12_event_driven_coherent_control_seed13_90s_attempt2
+baseline: /home/lu/uav_sim_results/r11e1_p80_90s
+scenario: nominal
+dos_enabled: false
+faults_enabled: false
+lstm_enabled: false
+checks:
+  manifest_success: true
+  approach_abort_false: true
+  post_sync_skew_near_zero: true
+  sync_age_p95_le_20_ms: true
+  sync_age_p99_le_25_ms: true
+  publish_rate_ge_49p5_hz: true
+  publish_interval_p95_le_22_ms: true
+  publish_interval_p99_le_25_ms: true
+  command_compute_age_p95_le_25_ms: false
+  command_measurement_age_p95_le_35_ms: false
+  p99_spike_reduction_ge_50_percent_all: false
+  max_spike_reduction_ge_30_percent_all: false
+  per_uav_rmse_ratio_le_1p05: false
+  fleet_mean_rmse_ratio_le_1p02: true
+  fleet_max_error_ratio_le_1p10: true
+  no_higher_new_narrowband_peak: false
+fleet_mean_rmse_ratio: 0.8735589948213113
+fleet_max_error_ratio: 0.9328134721030904
+fleet_mean_p99_spike_reduction_percent: 14.83860533612504
+fleet_mean_max_spike_reduction_percent: -31.902539003394587
+pass: false

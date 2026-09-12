@@ -84,6 +84,10 @@ from uav_sim.r11_state_resampler import (
     TimestampAwareStateResampler,
     TimestampedState,
 )
+from uav_sim.coherent_state_sync import (
+    CoherentStateSynchronizer,
+    slerp_quaternion,
+)
 
 LEADER_GATED_RECEIVERS = (1, 2)
 
@@ -117,6 +121,21 @@ R11E_INGRESS_COLUMNS = (
     "callback_enter_seq", "source_stamp", "receive_time",
     "callback_enter_dt_ms", "source_dt_ms", "callback_exec_ms",
     "snapshot_commit_time", "snapshot_seq", "snapshot_committed",
+)
+R12_COHERENT_COLUMNS = (
+    "group_seq", "generated_time", "t_sync", "pre_sync_skew_ms",
+    "post_sync_skew_ms", "sync_age_ms", "alpha_uav1", "alpha_uav2",
+    "alpha_uav3", "alpha_uav4",
+)
+R12_COMPUTE_COLUMNS = (
+    "group_seq", "t_sync", "compute_start", "compute_end",
+    "compute_exec_ms", "sync_stamp_dt_ms", "wall_compute_dt_ms",
+    "pending_overwrite_count",
+)
+R12_PUBLISH_COLUMNS = (
+    "publish_time", "publish_interval_ms", "group_seq",
+    "command_compute_age_ms", "command_measurement_age_ms",
+    "setpoint_reused",
 )
 R11_STATE_RESAMPLE_COLUMNS = (
     "ros_time", "experiment_time", "uav_id", "mode",
@@ -436,6 +455,44 @@ class ResilientTrajectoryController:
         self.latest_state_snapshots = [None] * len(UAV_NAMES)
         self.state_snapshot_sequences = [0] * len(UAV_NAMES)
         self.last_used_snapshot_sequences = [-1] * len(UAV_NAMES)
+        self.r12_event_driven_coherent_control = bool(rospy.get_param(
+            "~r12_event_driven_coherent_control", False))
+        self.r12_sync_history_size = int(rospy.get_param(
+            "~r12_sync_history_size", 6))
+        self.r12_sync_max_wait = float(rospy.get_param(
+            "~r12_sync_max_wait", 0.020))
+        self.r12_sync_max_bracket = float(rospy.get_param(
+            "~r12_sync_max_bracket", 0.020))
+        self.r12_publish_rate = float(rospy.get_param(
+            "~r12_publish_rate", 50.0))
+        if self.r12_sync_history_size < 2:
+            raise ValueError("~r12_sync_history_size must be at least two")
+        if self.r12_sync_max_wait < 0.0 or self.r12_sync_max_bracket <= 0.0:
+            raise ValueError("R12 sync wait/bracket limits must be positive")
+        if self.r12_publish_rate <= 0.0:
+            raise ValueError("~r12_publish_rate must be positive")
+        self.r12_synchronizer = CoherentStateSynchronizer(
+            len(UAV_NAMES), self.r12_sync_history_size,
+            self.r12_sync_max_wait, self.r12_sync_max_bracket,
+            lambda snapshot: snapshot.stamp.to_sec(),
+            self._r12_interpolate_snapshot,
+        )
+        self.r12_pending_lock = threading.Lock()
+        self.r12_pending_event = threading.Event()
+        self.r12_pending_group = None
+        self.r12_pending_overwrite_count = 0
+        self.r12_last_processed_group_seq = 0
+        self.r12_coherent_rows = []
+        self.r12_compute_rows = []
+        self.r12_publish_rows = []
+        self.r12_last_compute_wall = None
+        self.r12_last_compute_sync_stamp = None
+        self.r12_last_publish_time = None
+        self.r12_last_published_group_seq = 0
+        self.last_command_compute_time = None
+        self.last_command_sync_stamp = None
+        self.last_command_group_seq = 0
+        self.r12_staging_targets = None
         # R11-B is deliberately opt-in.  OFF preserves the existing atomic
         # latest-snapshot path byte-for-byte; TIMESTAMP_RESAMPLE is the only
         # new state-consumption mode used by the A/B validation.
@@ -1292,9 +1349,33 @@ class ResilientTrajectoryController:
         self._control_timer_armed = False
         self._control_timer_arming = False
         self.timer_arm_oneshot = None
-        self.timer_bootstrap = rospy.Timer(
-            rospy.Duration(0.02), self._arm_control_timer
-        )
+        self.timer_bootstrap = None
+        self.r12_publish_timer = None
+        self.r12_preformal_trigger_timer = None
+        self.r12_worker_thread = None
+        if self.r12_event_driven_coherent_control:
+            self.r12_worker_thread = threading.Thread(
+                target=self._r12_compute_worker,
+                name="r12_coherent_control_worker",
+                daemon=True,
+            )
+            self.r12_worker_thread.start()
+            self.r12_publish_timer = rospy.Timer(
+                rospy.Duration(1.0 / self.r12_publish_rate),
+                self._r12_publish_latest_commands,
+            )
+            # The tracking-start controller is frozen and was validated at
+            # 50 Hz.  Keep that pre-formal cadence while still consuming only
+            # coherent groups; once experiment_active rises, odometry events
+            # trigger every subsequent computation directly.
+            self.r12_preformal_trigger_timer = rospy.Timer(
+                rospy.Duration(1.0 / self.update_rate),
+                self._r12_trigger_preformal_compute,
+            )
+        else:
+            self.timer_bootstrap = rospy.Timer(
+                rospy.Duration(0.02), self._arm_control_timer
+            )
         # Keep the diagnostic summary off the 50 Hz control callback.  The
         # summary computes percentiles and emits log messages; doing that in
         # _update can extend one control tick and create an artificial F6
@@ -1332,6 +1413,13 @@ class ResilientTrajectoryController:
         )
         rospy.loginfo("R11-E ingress trace=%s (memory-only until shutdown)",
                       self.r11e_ingress_enabled)
+        rospy.loginfo(
+            "R12 coherent event-driven control=%s history=%d wait=%.3f s "
+            "bracket=%.3f s; independent publish=%.1f Hz",
+            self.r12_event_driven_coherent_control,
+            self.r12_sync_history_size, self.r12_sync_max_wait,
+            self.r12_sync_max_bracket, self.r12_publish_rate,
+        )
         rospy.loginfo(
             "Smoothed derivative feed-forward enabled: velocity/acceleration "
             "and roll/pitch/yaw first/second differences"
@@ -1429,6 +1517,22 @@ class ResilientTrajectoryController:
                     self.state_old_recomputation_count = [0] * len(UAV_NAMES)
                     self.state_age_samples = [[] for _ in UAV_NAMES]
                     self.state_inter_uav_skew_samples = []
+                    self.r12_synchronizer.clear()
+                with self.r12_pending_lock:
+                    self.r12_pending_group = None
+                    self.r12_pending_overwrite_count = 0
+                with self.timing_rows_lock:
+                    self.r12_coherent_rows = []
+                    self.r12_compute_rows = []
+                    self.r12_publish_rows = []
+                self.r12_last_processed_group_seq = 0
+                self.r12_last_compute_wall = None
+                self.r12_last_compute_sync_stamp = None
+                self.r12_last_publish_time = None
+                self.r12_last_published_group_seq = 0
+                self.last_command_compute_time = None
+                self.last_command_sync_stamp = None
+                self.last_command_group_seq = 0
                 self.altitude_error_integrals = [0.0] * len(UAV_NAMES)
                 self.last_altitude_integral_times = [None] * len(UAV_NAMES)
                 self.reference_kinematics = [None] * len(UAV_NAMES)
@@ -1891,6 +1995,73 @@ class ResilientTrajectoryController:
             "timestamp_resample",
         ), sampled
 
+    @staticmethod
+    def _r12_interpolate_snapshot(left, right, alpha, t_sync):
+        """Interpolate one complete atomic state onto the causal group stamp."""
+        pose = copy.deepcopy(left.pose)
+        velocity = copy.deepcopy(left.velocity)
+        stamp = rospy.Time.from_sec(float(t_sync))
+        pose.header.stamp = stamp
+        velocity.header.stamp = stamp
+        for field in ("x", "y", "z"):
+            left_value = float(getattr(left.pose.pose.position, field))
+            right_value = float(getattr(right.pose.pose.position, field))
+            setattr(pose.pose.position, field,
+                    left_value + float(alpha) * (right_value - left_value))
+            left_value = float(getattr(left.velocity.twist.linear, field))
+            right_value = float(getattr(right.velocity.twist.linear, field))
+            setattr(velocity.twist.linear, field,
+                    left_value + float(alpha) * (right_value - left_value))
+            left_value = float(getattr(left.velocity.twist.angular, field))
+            right_value = float(getattr(right.velocity.twist.angular, field))
+            setattr(velocity.twist.angular, field,
+                    left_value + float(alpha) * (right_value - left_value))
+        quaternion = slerp_quaternion(
+            (left.pose.pose.orientation.x, left.pose.pose.orientation.y,
+             left.pose.pose.orientation.z, left.pose.pose.orientation.w),
+            (right.pose.pose.orientation.x, right.pose.pose.orientation.y,
+             right.pose.pose.orientation.z, right.pose.pose.orientation.w),
+            alpha,
+        )
+        pose.pose.orientation.x = quaternion[0]
+        pose.pose.orientation.y = quaternion[1]
+        pose.pose.orientation.z = quaternion[2]
+        pose.pose.orientation.w = quaternion[3]
+        receive_time = max(left.recv_time, right.recv_time,
+                           key=lambda value: value.to_sec())
+        return AtomicStateSnapshot(
+            max(left.seq, right.seq), stamp, receive_time, pose, velocity,
+            "r12_coherent_interpolation",
+        )
+
+    def _r12_offer_group(self, group):
+        if group is None or not self.r12_event_driven_coherent_control:
+            return
+        row = [
+            group.seq, group.generated_time, group.t_sync,
+            1000.0 * group.pre_sync_skew,
+            1000.0 * group.post_sync_skew,
+            1000.0 * max(0.0, group.generated_time - group.t_sync),
+        ] + list(group.alphas)
+        with self.timing_rows_lock:
+            self.r12_coherent_rows.append(row)
+            del self.r12_coherent_rows[:-100000]
+        with self.r12_pending_lock:
+            if self.r12_pending_group is not None:
+                self.r12_pending_overwrite_count += 1
+            self.r12_pending_group = group
+        if self.experiment_active:
+            self.r12_pending_event.set()
+
+    def _r12_trigger_preformal_compute(self, _event):
+        """Preserve the frozen 50 Hz tracking-start cadence before formal t0."""
+        if not self.r12_event_driven_coherent_control or self.experiment_active:
+            return
+        with self.r12_pending_lock:
+            ready = self.r12_pending_group is not None
+        if ready:
+            self.r12_pending_event.set()
+
     def _odom_callback(self, message, index):
         """Build one atomic state from MAVROS local_position/odom."""
         callback_started = time.perf_counter()
@@ -1950,6 +2121,13 @@ class ResilientTrajectoryController:
             self._store_state_snapshot_locked(
                 index, pose, velocity, "odom", receive_time)
             snapshot_seq = self.state_snapshot_sequences[index]
+            coherent_group = (
+                self.r12_synchronizer.push(
+                    index, self.latest_state_snapshots[index],
+                    receive_time.to_sec())
+                if self.r12_event_driven_coherent_control else None
+            )
+        self._r12_offer_group(coherent_group)
         snapshot_commit_time = rospy.Time.now().to_sec()
         callback_exit = rospy.Time.now().to_sec()
         callback_exec_ms = 1000.0 * (time.perf_counter() - callback_started)
@@ -3266,10 +3444,17 @@ class ResilientTrajectoryController:
         # Frequency synchronization fix: retain the exact last command for a
         # no-new-state timer tick.  The hold path republishes this object
         # without invoking any controller computation.
-        self.last_control_targets[index] = copy.deepcopy(target)
-        self.setpoint_publishers[index].publish(target)
-        self._record_r9_setpoint_timing(
-            index, now.to_sec(), target, controller_dt_ms, reused=False)
+        if self.r12_event_driven_coherent_control:
+            # The worker assembles all four targets off-lock, then commits the
+            # complete set atomically after this control pass succeeds.
+            if self.r12_staging_targets is not None:
+                self.r12_staging_targets[index] = copy.deepcopy(target)
+        else:
+            with self.lock:
+                self.last_control_targets[index] = copy.deepcopy(target)
+            self.setpoint_publishers[index].publish(target)
+            self._record_r9_setpoint_timing(
+                index, now.to_sec(), target, controller_dt_ms, reused=False)
         bank_diag = self.last_bank_limit_diagnostics[index] or {
             "requested_raw": float("nan"),
             "after_angle_limit": float("nan"),
@@ -4483,6 +4668,105 @@ class ResilientTrajectoryController:
                 if len(self.r11_state_resample_rows) > 200000:
                     del self.r11_state_resample_rows[:-200000]
 
+    def _r12_compute_worker(self):
+        """Consume only the newest coherent group; never build a backlog."""
+        while not rospy.is_shutdown():
+            self.r12_pending_event.wait(0.1)
+            if rospy.is_shutdown():
+                return
+            with self.r12_pending_lock:
+                group = self.r12_pending_group
+                self.r12_pending_group = None
+                self.r12_pending_event.clear()
+                overwrite_count = self.r12_pending_overwrite_count
+            if (group is None
+                    or group.seq <= self.r12_last_processed_group_seq):
+                continue
+            compute_start_ros = rospy.Time.now().to_sec()
+            compute_started = time.perf_counter()
+            self.r12_staging_targets = [None] * len(UAV_NAMES)
+            completed = self._compute_from_snapshots(
+                rospy.Time.from_sec(compute_start_ros),
+                snapshots_override=list(group.snapshots),
+                coherent_meta=group,
+            )
+            compute_end_ros = rospy.Time.now().to_sec()
+            compute_exec_ms = 1000.0 * (time.perf_counter() - compute_started)
+            sync_dt_ms = (
+                1000.0 * (group.t_sync - self.r12_last_compute_sync_stamp)
+                if self.r12_last_compute_sync_stamp is not None else float("nan")
+            )
+            wall_dt_ms = (
+                1000.0 * (compute_start_ros - self.r12_last_compute_wall)
+                if self.r12_last_compute_wall is not None else float("nan")
+            )
+            self.r12_last_compute_sync_stamp = group.t_sync
+            self.r12_last_compute_wall = compute_start_ros
+            self.r12_last_processed_group_seq = group.seq
+            if completed:
+                staging = self.r12_staging_targets
+                with self.lock:
+                    for index in self.controlled_uav_ids:
+                        if staging[index] is not None:
+                            self.last_control_targets[index] = staging[index]
+                    self.last_command_compute_time = compute_end_ros
+                    self.last_command_sync_stamp = group.t_sync
+                    self.last_command_group_seq = group.seq
+            self.r12_staging_targets = None
+            with self.timing_rows_lock:
+                self.r12_compute_rows.append([
+                    group.seq, group.t_sync, compute_start_ros,
+                    compute_end_ros, compute_exec_ms, sync_dt_ms, wall_dt_ms,
+                    overwrite_count,
+                ])
+                del self.r12_compute_rows[:-100000]
+
+    def _r12_publish_latest_commands(self, _event):
+        """Publish the latest complete command set at a stable independent rate."""
+        now = rospy.Time.now()
+        publish_time = now.to_sec()
+        with self.lock:
+            if not self.replay_active or not self.control_authority_active:
+                return
+            commands = [copy.deepcopy(value)
+                        for value in self.last_control_targets]
+            group_seq = self.last_command_group_seq
+            compute_time = self.last_command_compute_time
+            measurement_stamp = self.last_command_sync_stamp
+            sim_time = self.sim_time
+        if any(commands[index] is None for index in self.controlled_uav_ids):
+            return
+        interval_ms = (
+            1000.0 * (publish_time - self.r12_last_publish_time)
+            if self.r12_last_publish_time is not None else float("nan")
+        )
+        reused = int(group_seq == self.r12_last_published_group_seq)
+        compute_age_ms = (
+            1000.0 * max(0.0, publish_time - compute_time)
+            if compute_time is not None else float("nan")
+        )
+        measurement_age_ms = (
+            1000.0 * max(0.0, publish_time - measurement_stamp)
+            if measurement_stamp is not None else float("nan")
+        )
+        for index in self.controlled_uav_ids:
+            command = commands[index]
+            command.header.stamp = now
+            self.setpoint_publishers[index].publish(command)
+            self._record_r9_setpoint_timing(
+                index, publish_time, command, interval_ms, reused=bool(reused))
+            if reused:
+                self._record_r9_control_hold(
+                    index, now, sim_time, interval_ms, command)
+        with self.timing_rows_lock:
+            self.r12_publish_rows.append([
+                publish_time, interval_ms, group_seq, compute_age_ms,
+                measurement_age_ms, reused,
+            ])
+            del self.r12_publish_rows[:-100000]
+        self.r12_last_publish_time = publish_time
+        self.r12_last_published_group_seq = group_seq
+
     def _write_timing_csv(self):
         """Flush the diagnostic timing buffer once, after ROS callbacks stop."""
         if not self.timing_output_dir:
@@ -4503,6 +4787,9 @@ class ResilientTrajectoryController:
                 alignment_phase_rows = list(self.alignment_phase_rows)
                 r11_state_resample_rows = list(self.r11_state_resample_rows)
                 r11e_ingress_rows = list(self.r11e_ingress_rows)
+                r12_coherent_rows = list(self.r12_coherent_rows)
+                r12_compute_rows = list(self.r12_compute_rows)
+                r12_publish_rows = list(self.r12_publish_rows)
             with open(path, "w", newline="", encoding="utf-8") as stream:
                 writer = csv.writer(stream)
                 writer.writerow(STATE_CHAIN_TIMING_COLUMNS)
@@ -4522,6 +4809,21 @@ class ResilientTrajectoryController:
                     writer = csv.writer(stream)
                     writer.writerow(R11E_INGRESS_COLUMNS)
                     writer.writerows(r11e_ingress_rows)
+            if self.r12_event_driven_coherent_control:
+                for filename, columns, diagnostic_rows in (
+                        ("r12_coherent_snapshot.csv", R12_COHERENT_COLUMNS,
+                         r12_coherent_rows),
+                        ("r12_compute_timing.csv", R12_COMPUTE_COLUMNS,
+                         r12_compute_rows),
+                        ("r12_publish_timing.csv", R12_PUBLISH_COLUMNS,
+                         r12_publish_rows)):
+                    diagnostic_path = os.path.join(
+                        self.timing_output_dir, filename)
+                    with open(diagnostic_path, "w", newline="",
+                              encoding="utf-8") as stream:
+                        writer = csv.writer(stream)
+                        writer.writerow(columns)
+                        writer.writerows(diagnostic_rows)
             for filename, columns, diagnostic_rows in (
                     ("network_timing_diagnostics.csv",
                      NETWORK_TIMING_COLUMNS, network_rows),
@@ -4577,12 +4879,16 @@ class ResilientTrajectoryController:
             rospy.logwarn("Could not write state-chain timing CSV: %s", error)
 
     def _update(self, _event):
+        return self._compute_from_snapshots(rospy.Time.now())
+
+    def _compute_from_snapshots(
+            self, now, snapshots_override=None, coherent_meta=None):
+        """Run the unchanged controller from legacy or R12 coherent states."""
         update_started = time.perf_counter()
         self.timer_callback_count += 1
-        now = rospy.Time.now()
         with self.lock:
             if not self.replay_active or not self.control_authority_active:
-                return
+                return False
             self.state_timer_cycles += 1
             tick_index = self.r10_2_tick_index
             self.r10_2_tick_index += 1
@@ -4628,12 +4934,19 @@ class ResilientTrajectoryController:
         # outside the main lock.  A timer tick with no new complete snapshot
         # holds its previous command; it never recomputes the control law from
         # an old position/velocity pair.
+        r12_override = snapshots_override is not None
         with self.state_lock:
-            raw_snapshots = [
-                self.latest_state_snapshots[index]
-                for index in range(len(UAV_NAMES))
-            ]
-            snapshot_sequences = list(self.state_snapshot_sequences)
+            raw_snapshots = (
+                list(snapshots_override) if r12_override else [
+                    self.latest_state_snapshots[index]
+                    for index in range(len(UAV_NAMES))
+                ]
+            )
+            snapshot_sequences = (
+                [snapshot.seq if snapshot is not None else -1
+                 for snapshot in raw_snapshots]
+                if r12_override else list(self.state_snapshot_sequences)
+            )
             last_used_sequences = list(self.last_used_snapshot_sequences)
         snapshots = list(raw_snapshots)
         controlled_snapshots = [
@@ -4659,7 +4972,11 @@ class ResilientTrajectoryController:
             snapshot_sequences[index] != last_used_sequences[index]
             for index in self.controlled_uav_ids
         )
-        if self.r11d_state_consumption_mode == "LATEST_VALID_SNAPSHOT":
+        if r12_override:
+            state_ready = bool(
+                have_complete_snapshot and valid_complete_snapshot
+                and source_skew_ok)
+        elif self.r11d_state_consumption_mode == "LATEST_VALID_SNAPSHOT":
             state_ready = bool(
                 have_complete_snapshot and valid_complete_snapshot
                 and source_skew_ok
@@ -4724,8 +5041,9 @@ class ResilientTrajectoryController:
             self._record_r10_2_alignment_phase(
                 now, sim_time, tick_index, tick_parity, snapshots, new_flags,
                 None, controller_dt_ms, control_updated=0)
-            self._hold_last_commands(now, controller_dt_ms, sim_time)
-            return
+            if not r12_override:
+                self._hold_last_commands(now, controller_dt_ms, sim_time)
+            return False
 
         self._append_reference_timing_row(
             now, sim_time, reference_source_timestamps,
@@ -4749,7 +5067,8 @@ class ResilientTrajectoryController:
                 del self.state_inter_uav_skew_samples[:-5000]
             for index in self.controlled_uav_ids:
                 self.state_control_update_count[index] += 1
-            if self.r11_state_fix_mode == "TIMESTAMP_RESAMPLE":
+            if (not r12_override
+                    and self.r11_state_fix_mode == "TIMESTAMP_RESAMPLE"):
                 resampled = []
                 resample_metadata = []
                 for index, raw_snapshot in enumerate(raw_snapshots):
@@ -4986,6 +5305,7 @@ class ResilientTrajectoryController:
         total_exec_ms = 1000.0 * (time.perf_counter() - update_started)
         self.controller_total_exec_samples.append(total_exec_ms / 1000.0)
         del self.controller_total_exec_samples[:-5000]
+        return True
 
     @staticmethod
     def _period_summary(samples):

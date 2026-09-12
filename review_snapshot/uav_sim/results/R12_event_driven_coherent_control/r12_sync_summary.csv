@@ -1,0 +1,7 @@
+metric,value
+group_count,10573
+pre_sync_skew_p95_ms,12.000000000000457
+post_sync_skew_max_ms,1.0000036354540498e-06
+sync_age_p95_ms,12.000000000000457
+sync_age_p99_ms,12.000000000000457
+sync_age_max_ms,19.99999999998181
