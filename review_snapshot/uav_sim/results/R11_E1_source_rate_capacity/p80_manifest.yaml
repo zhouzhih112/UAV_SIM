@@ -1,0 +1,251 @@
+schema_version: 1
+status: completed
+run_id: r11e1_p80_45s
+scenario: nominal
+dos_enabled: false
+faults_enabled: false
+lstm_enabled: false
+controller_mode: 2
+controller_name: resilient
+r11c_state_source_mode: SOURCE_SIDE_FIXED
+r11c_source_feedback_rate_hz: 80.0
+r11d_state_consumption_mode: LATEST_VALID_SNAPSHOT
+r11e_ingress_enabled: true
+evaluation_start_time_s: 8.0
+gazebo_seed: 13
+started_utc: '2026-09-12T13:07:03.608972+00:00'
+workbook:
+  path: /tmp/uav_window_review/review_snapshot/uav_sim/data/UAV_dataset_4uav_ros_vtol_combined.xlsx
+  size_bytes: 15452131
+  sha256: 7d350df532c4a97ef4226c39e5d6ba3578d423c50509b091e353e50822ef5c47
+scenario_config:
+  path: /tmp/uav_window_review/review_snapshot/uav_sim/config/paper_scenarios.yaml
+  sha256: 2c9ebbdaf94b47a46a6aef41676c0952f6c386b6466a44aab80276b4cb0fc259
+results_directory: /home/lu/uav_sim_results/r11e1_p80_45s
+px4_work_directory: /home/lu/uav_sim_results/r11e1_p80_45s/px4
+vtol_dynamics_profile: standard
+attitude_id:
+  enabled: false
+  uav_id: 1
+  axis_mode: both
+  scale: 1.0
+  profile: formal_90s
+  config_path: /home/lu/catkin_ws/src/uav_sim/config/phase316_attitude_id.yaml
+tracking_start_validated: true
+experiment_start_ros_time: 105.80420526854344
+pretrack_duration: 73.836
+stable_duration: 0.5
+excel_row0_index: 0
+excel_row0_sha256: 9c8ba7110bc81f8e654165be3d253133a7360bac8bf15652474cc6e474168cca
+initial_state_snapshot: /home/lu/uav_sim_results/r11e1_p80_45s/experiment_initial_state.json
+max_initial_speed_error: 0.6688706936048217
+max_initial_position_error: 1.21614217875936
+crossing_time_spread: 0.07009909281137539
+group_crossing_time: 105.80420526854344
+start_gate_pass_time: 105.836
+relative_formation_error_at_start: 0.8851983939140617
+approach_abort: false
+early_crossing_uavs: []
+control_transfer_request_time: 104.816
+first_authority_controller_time: 104.836
+control_transfer_complete_time: 105.816
+experiment_activation_ros_time: 105.84
+experiment_activation_latency: 0.03579473145656209
+first_formal_controller_time: 105.816
+first_formal_controller_latency: 0.01179473145656118
+first_experiment_active_controller_time: 105.836
+first_experiment_active_controller_latency: 0.0317947314565572
+first_formal_log_time: 105.864
+software:
+  ros_distro: noetic
+  python: 3.8.10
+  platform: Linux-5.15.0-139-generic-x86_64-with-glibc2.29
+  uav_sim_git_commit: 6d0e1e0f656bc8334407012826fc32ee88623171
+  px4_git_commit: 1555f2bd2229544c43966ab5f94879c41d8e1e01
+  gazebo: unavailable
+trajectory_start_ros_time: 105.80420526854344
+control_transfer:
+  timing: completed_upstream_before_global_t0
+  duration_s: 1.0
+  formal_metrics_exclude_until_s: 8.0
+success: true
+error: null
+finished_utc: '2026-09-12T13:09:45.606163+00:00'
+elapsed_wall_seconds: 161.99719762802124
+summary:
+  success: true
+  error: null
+  evaluation_start_time_s: 8.0
+  minimum_pairwise_separation_m: 41.24745472313776
+  aircraft:
+    UAV1:
+      samples: 1846
+      tracking_rmse_m: 4.9859418628831085
+      tracking_max_m: 7.642216209705014
+      horizontal_rmse_m: 4.9388986890849145
+      horizontal_max_m: 7.588541033246811
+      height_rmse_m: 0.6832978845318114
+      height_max_abs_m: 1.1476023567795082
+      height_mean_signed_m: 0.0056403746402907
+      formation_rmse_m: 0.11244398869888707
+      formation_max_m: 0.28820703321001245
+    UAV2:
+      samples: 1846
+      tracking_rmse_m: 4.977960282725583
+      tracking_max_m: 7.665956585064142
+      horizontal_rmse_m: 4.929092573548797
+      horizontal_max_m: 7.61118279286531
+      height_rmse_m: 0.695798086932861
+      height_max_abs_m: 1.2234716346513892
+      height_mean_signed_m: 0.021226627377881023
+      formation_rmse_m: 0.15621135803338912
+      formation_max_m: 0.3922654224892466
+    UAV3:
+      samples: 1846
+      tracking_rmse_m: 4.978119349701681
+      tracking_max_m: 7.603088635130679
+      horizontal_rmse_m: 4.931266332911381
+      horizontal_max_m: 7.548505503717595
+      height_rmse_m: 0.6813843363102862
+      height_max_abs_m: 1.1579624894758993
+      height_mean_signed_m: -4.65524861357987e-05
+      formation_rmse_m: 0.16564119401759092
+      formation_max_m: 0.4023672776237402
+    UAV4:
+      samples: 1846
+      tracking_rmse_m: 5.002275620901408
+      tracking_max_m: 7.695903497784356
+      horizontal_rmse_m: 4.954131702770299
+      horizontal_max_m: 7.644453251196749
+      height_rmse_m: 0.6923441767436348
+      height_max_abs_m: 1.196114686188686
+      height_mean_signed_m: 0.018981001084139
+      formation_rmse_m: 0.11836247334021983
+      formation_max_m: 0.3214725008552247
+formal_logging:
+  publish_rate_hz: 50.0
+  duration_s: 45.0
+  expected_samples_per_uav: 2250
+  reference_samples_per_uav:
+  - 2250
+  - 2250
+  - 2250
+  - 2250
+  reference_time_grid: '[0,duration)'
+  reference_grid_first_time_s: 0.0
+  reference_grid_last_time_s: 44.98
+  reference_grid_ok: true
+  formal_required_samples: 2250
+  formal_written_samples: &id001
+  - 2250
+  - 2250
+  - 2250
+  - 2250
+  unique_sample_count: *id001
+  duplicate_sample_count:
+  - 0
+  - 0
+  - 0
+  - 0
+  missing_sample_count:
+  - 0
+  - 0
+  - 0
+  - 0
+  first_sample_time: 0.0
+  last_sample_time: 44.98
+  source_timestamp_available: true
+  timing_valid: true
+  synchronized_grid_path: /home/lu/uav_sim_results/r11e1_p80_45s/formal_synchronized_50hz.csv
+  synchronized_grid_error: null
+  interpolated_samples_per_uav:
+  - 64
+  - 64
+  - 64
+  - 64
+  terminal_extrapolated_samples_per_uav:
+  - 2
+  - 2
+  - 2
+  - 2
+leader_packet_gate:
+  receivers:
+  - 2
+  - 3
+  drop_counts: null
+  drop_log_entries: null
+  source: resilient_trajectory_controller
+leader_forensic:
+  path: /home/lu/uav_sim_results/r11e1_p80_45s/leader_t0_forensic.csv
+  columns:
+  - ros_time
+  - experiment_time
+  - uav_id
+  - sample_index
+  - reference_mode
+  - experiment_active
+  - leader_msg_source_timestamp
+  - leader_msg_receive_timestamp
+  - leader_msg_sequence
+  - leader_msg_epoch
+  - leader_raw_x
+  - leader_raw_y
+  - leader_raw_h
+  - leader_raw_V
+  - leader_raw_chi
+  - leader_raw_gamma
+  - leader_est_x
+  - leader_est_y
+  - leader_est_h
+  - leader_est_V
+  - leader_est_chi
+  - leader_est_gamma
+  - leader_prediction_age
+  - leader_confidence
+  - eg_neighbor_x
+  - eg_neighbor_y
+  - eg_neighbor_h
+  - eg_leader_x
+  - eg_leader_y
+  - eg_leader_h
+  - eg_total_x
+  - eg_total_y
+  - eg_total_h
+  - epos_x
+  - epos_y
+  - epos_h
+  - c_along
+  - c_cross
+  - c_normal
+  - Vref
+  - Vd
+  - desired_Vdot
+  - T_eff
+  - thrust_cmd
+  message_length: 44
+  sample_source: accepted leader reference packet and controller diagnostic
+gazebo_actual_workbook:
+  path: /home/lu/uav_sim_results/r11e1_p80_45s/gazebo_actual_states.xlsx
+  error: null
+  columns:
+  - Time
+  - x
+  - y
+  - h
+  - V
+  - chi
+  - gamma
+  - mu
+  - alpha
+  - beta
+  - p
+  - q
+  - r
+  - T
+  - psi2
+  - psi3
+  - Fault_Flag
+  - DoS_Flag
+  sample_source: MAVROS/PX4 feedback and applied control
+  beta_note: beta is currently zero because PX4 does not publish a direct sideslip
+    estimate

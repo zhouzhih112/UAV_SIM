@@ -1,0 +1,75 @@
+{
+  "baseline_healthy_50hz": {
+    "formation": {
+      "1": 0.12135285610672554,
+      "2": 0.06626659932987723,
+      "3": 0.10847495262132839,
+      "4": 0.0833342581915303
+    },
+    "age_p95_ms": 20.000000000010232
+  },
+  "gates": [
+    {
+      "run": "P100",
+      "requested_hz": 100.0,
+      "source_gate": true,
+      "callback_gate": false,
+      "commit_gate": false,
+      "tick_gate": true,
+      "consume_new_gate": false,
+      "reuse_gate": true,
+      "age_gate": false,
+      "no_25hz_peak_gate": null,
+      "formation_rmse_gate": false,
+      "overall_pass": false,
+      "source_avg_hz": 100.00000019761869,
+      "callback_avg_hz": 91.03095205728175,
+      "commit_avg_hz": 90.81978957488593,
+      "consume_new_avg_hz": 46.298149630815765,
+      "tick_avg_hz": 49.95107196868606,
+      "reuse_fraction_avg": 0.07309746328437916,
+      "formation_amp25_median_m": 0.004870563816785913
+    },
+    {
+      "run": "P80",
+      "requested_hz": 80.0,
+      "source_gate": true,
+      "callback_gate": true,
+      "commit_gate": true,
+      "tick_gate": true,
+      "consume_new_gate": true,
+      "reuse_gate": true,
+      "age_gate": true,
+      "no_25hz_peak_gate": null,
+      "formation_rmse_gate": false,
+      "overall_pass": false,
+      "source_avg_hz": 80.00444636131766,
+      "callback_avg_hz": 79.89708147279806,
+      "commit_avg_hz": 79.84884239480459,
+      "consume_new_avg_hz": 49.61191175162352,
+      "tick_avg_hz": 49.95107196868606,
+      "reuse_fraction_avg": 0.006786826880284824,
+      "formation_amp25_median_m": 0.0020305495620007987
+    }
+  ],
+  "spectrum_25hz": [
+    {
+      "run": "P100",
+      "source_amp25_median_m": 0.03792259263785489,
+      "consumed_amp25_median_m": 0.013810154514276918,
+      "relative_source_amp25_median_m": 0.0429952042757821,
+      "relative_consumed_amp25_median_m": 0.019191855259869946,
+      "formation_amp25_median_m": 0.004870563816785913,
+      "rho_source_consumed_median": 0.27509746406433544
+    },
+    {
+      "run": "P80",
+      "source_amp25_median_m": 0.012239989700534224,
+      "consumed_amp25_median_m": 0.004889758955822795,
+      "relative_source_amp25_median_m": 0.021181794912721534,
+      "relative_consumed_amp25_median_m": 0.007067362970013218,
+      "formation_amp25_median_m": 0.0020305495620007987,
+      "rho_source_consumed_median": 0.28291014027470945
+    }
+  ]
+}

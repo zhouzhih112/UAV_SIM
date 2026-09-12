@@ -1,0 +1,3 @@
+run,requested_hz,source_gate,callback_gate,commit_gate,tick_gate,consume_new_gate,reuse_gate,age_gate,no_25hz_peak_gate,formation_rmse_gate,overall_pass,source_avg_hz,callback_avg_hz,commit_avg_hz,consume_new_avg_hz,tick_avg_hz,reuse_fraction_avg,formation_amp25_median_m
+P100,100.0,True,False,False,True,False,True,False,True,False,False,100.00000019761869,91.03095205728175,90.81978957488593,46.298149630815765,49.95107196868606,0.07309746328437916,0.004870563816785913
+P80,80.0,True,True,True,True,True,True,True,True,False,False,80.00444636131766,79.89708147279806,79.84884239480459,49.61191175162352,49.95107196868606,0.006786826880284824,0.0020305495620007987
