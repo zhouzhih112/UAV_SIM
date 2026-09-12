@@ -661,6 +661,16 @@ class PaperExperiment:
             "status": "initializing",
             "run_id": self.run_id,
             "scenario": self.scenario,
+            # R10.1: freeze the effective scenario switches so a nominal run can
+            # be verified independently of the scenario name.  lstm is always
+            # off in this pipeline (it is a separate HIL shadow feature).
+            "dos_enabled": bool(
+                self.config["scenarios"][self.scenario].get("dos_enabled", False)
+            ),
+            "faults_enabled": bool(
+                self.config["scenarios"][self.scenario].get("faults_enabled", False)
+            ),
+            "lstm_enabled": False,
             "controller_mode": self.controller_mode,
             "controller_name": MODE_NAMES[self.controller_mode],
             "evaluation_start_time_s": self.evaluation_start_time,
@@ -1488,6 +1498,16 @@ class PaperExperiment:
         if not self.manifest.get("tracking_start_validated", False):
             raise RuntimeError("formal tracking blocked: tracking_start_validated is false")
         self._set_status("tracking")
+        # R10.1: one-time effective-scenario confirmation, printed exactly once
+        # at the start of formal tracking so a nominal run can be verified from
+        # the log without re-opening the manifest.  Diagnostics only.
+        scenario_options = self.config["scenarios"][self.scenario]
+        rospy.loginfo(
+            "[R10.1 NOMINAL CHECK] scenario=%s dos_enabled=%s faults_enabled=%s lstm_enabled=false",
+            self.scenario,
+            str(bool(scenario_options.get("dos_enabled", False))).lower(),
+            str(bool(scenario_options.get("faults_enabled", False))).lower(),
+        )
         mission_start = float(self.experiment_start_ros_time)
         self.manifest["trajectory_start_ros_time"] = mission_start
         self.manifest["experiment_start_ros_time"] = mission_start

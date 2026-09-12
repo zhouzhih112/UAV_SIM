@@ -1,24 +1,30 @@
 #!/usr/bin/env python3
-"""R10 formation-error provenance analyzer.
+"""R10.1 nominal-spike forensic analyzer.
 
-This is an offline forensic tool.  It consumes the R10 diagnostics written by
-``resilient_trajectory_controller.py`` (``formation_edge_diagnostics.csv`` and
-``state_continuity_diagnostics.csv``) and decomposes the residual formation
-error spikes down to edge -> axis -> self/neighbor -> raw/aligned/controller
-position -> source sample.  It is diagnostics-only and never modifies the
-controller or any recorded signal.
+Offline forensic tool for the R10 formation-error provenance diagnostics.
+It consumes ``formation_edge_diagnostics.csv``, ``state_continuity_diagnostics.csv``
+and (optionally) ``formation_timing_diagnostics.csv`` written by
+``resilient_trajectory_controller.py``, and answers *which* lowest-level quantity
+changed *first* before a residual formation-error spike.
 
-Outputs (written into ``--out_dir``):
+R10.1 changes versus the original R10 analyzer (commit 9ef0a78):
 
-    top_spike_provenance.csv
-    UAV1_<peak>_forensic.csv
-    uav1_edge_decomposition.png
-    uav1_raw_vs_aligned.png
-    uav1_motion_consistency.png
-    uav1_source_timing.png
-    formation_three_paths.png
-    top20_spike_classification.png
-    REPORT.md
+* source-gap / predictor / clamp / weight attribution is now computed on the
+  dominant edge only (receiver + dominant sender), never aggregated across
+  every edge of the receiver;
+* ``neighbor_set_change`` is split into ``neighbor_membership_change``,
+  ``dominant_edge_weight_change`` and ``total_weight_change``;
+* the tag-priority "first anomalous quantity" logic is replaced by a genuine
+  tick-ordered detector ``determine_first_anomaly`` (per-signal |delta| vs a
+  median+6*MAD baseline with a physical floor);
+* ``--target-time`` forensic mode pins the analysis to a requested mission time
+  (e.g. the historical R9-A UAV1 ~30.24 s spike) instead of auto-picking the
+  top global spike;
+* a ``## Run validity`` section verifies the run is strictly nominal before any
+  nominal root cause is written.
+
+This tool is diagnostics-only and never modifies the controller or any recorded
+signal.
 """
 
 import argparse
@@ -28,6 +34,8 @@ import math
 import os
 import statistics
 
+import yaml
+
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -36,29 +44,53 @@ import numpy as np
 
 COLORS = ("#1976d2", "#ef6c00", "#009e73", "#cc79a7")
 
-# Classification tags (one event may carry several).
-TAG_A = "A_RAW_SELF_STATE_JUMP"
-TAG_B = "B_RAW_NEIGHBOR_STATE_JUMP"
-TAG_C = "C_ALIGNMENT_DISCONTINUITY"
-TAG_D = "D_SOURCE_SAMPLE_SKIP_OR_REPLACEMENT"
-TAG_E = "E_NEIGHBOR_SET_OR_WEIGHT_CHANGE"
-TAG_F = "F_PREDICTOR_STALE_TRANSITION"
-TAG_G = "G_REFERENCE_RELATIVE_CHANGE"
-TAG_H = "H_PHYSICALLY_CONSISTENT_RELATIVE_MOTION"
-TAG_I = "I_UNEXPLAINED"
+# R10.1 final classification categories (spec section 43).
+CAT_A = "A. Raw self-state discontinuity"
+CAT_B = "B. Raw neighbor-state discontinuity"
+CAT_C = "C. Network sample replacement / stale-state transition"
+CAT_D = "D. Causal alignment boundary"
+CAT_E = "E. Predictor/weight transition"
+CAT_F = "F. Offline/reference metric artifact"
+CAT_G = "G. Physically real relative-motion transient"
+CAT_H = "H. Mixed"
+CAT_I = "I. Evidence insufficient"
 
-ALL_TAGS = (TAG_A, TAG_B, TAG_C, TAG_D, TAG_E, TAG_F, TAG_G, TAG_H, TAG_I)
+# First-anomaly layers (spec section 15).
+LAYER_SELF_RAW = "self_raw"
+LAYER_NEIGHBOR_RAW = "neighbor_raw"
+LAYER_SOURCE = "source"
+LAYER_ALIGNMENT = "alignment"
+LAYER_PREDICTOR = "predictor"
+LAYER_EDGE_ERROR = "edge_error"
+LAYER_COMBINED = "combined"
 
-ROOT_CAUSES = (
-    "A. Raw MAVROS/self state discontinuity",
-    "B. Raw neighbor/network state discontinuity",
-    "C. Causal alignment discontinuity",
-    "D. Neighbor set/weight discontinuity",
-    "E. Recorder/offline metric artifact",
-    "F. Physically real relative-motion transient",
-    "G. Multiple causes",
-    "H. Evidence still insufficient",
-)
+LAYER_CATEGORY = {
+    LAYER_SELF_RAW: CAT_A,
+    LAYER_NEIGHBOR_RAW: CAT_B,
+    LAYER_SOURCE: CAT_C,
+    LAYER_ALIGNMENT: CAT_D,
+    LAYER_PREDICTOR: CAT_E,
+    LAYER_EDGE_ERROR: None,
+    LAYER_COMBINED: None,
+}
+
+SIGNAL_ZH = {
+    "self_position_raw_x": "self raw x",
+    "self_position_raw_y": "self raw y",
+    "self_position_raw_z": "self raw z",
+    "self_continuity_residual": "self 连续性残差",
+    "neighbor_position_raw_x": "neighbor raw x",
+    "neighbor_position_raw_y": "neighbor raw y",
+    "neighbor_position_raw_z": "neighbor raw z",
+    "neighbor_continuity_residual": "neighbor 连续性残差",
+    "neighbor_source_stamp_delta": "neighbor 源戳间隔",
+    "neighbor_alignment_delta": "neighbor 对齐校正",
+    "self_alignment_delta": "self 对齐校正",
+    "neighbor_position_controller_x": "neighbor controller x",
+    "edge_weight": "edge weight",
+    "edge_error_norm": "edge error norm",
+    "formation_error_control_norm": "组合 formation error",
+}
 
 
 def read_csv(path):
@@ -79,7 +111,6 @@ def finite(values):
 
 
 def find_file(directory, name):
-    """Return a file inside directory matching name (exact or glob)."""
     candidate = os.path.join(directory, name)
     if os.path.isfile(candidate):
         return candidate
@@ -128,11 +159,7 @@ def load_edge_rows(path):
         row["_receiver"] = int(number(row, "receiver_id"))
         row["_sender"] = int(number(row, "sender_id"))
         row["_weight"] = number(row, "edge_weight")
-        row["_edge_norm"] = norm3(
-            number(row, "edge_error_x"),
-            number(row, "edge_error_y"),
-            number(row, "edge_error_z"),
-        )
+        row["_edge_norm"] = number(row, "edge_error_norm")
         row["_motion_residual_norm"] = number(
             row, "relative_motion_residual_norm")
     return rows
@@ -197,208 +224,487 @@ def continuity_series(continuity_rows, uav_id):
     return series
 
 
-def edge_rows_at(edge_rows, receiver, t0, window=0.5):
-    return [
-        row for row in edge_rows
-        if row["_receiver"] == receiver
-        and abs(row["_mission_time"] - t0) <= window
-    ]
+# ---------------------------------------------------------------------------
+# Run validity
+# ---------------------------------------------------------------------------
+
+def _find_up(start_dir, filename, levels=4):
+    directory = os.path.abspath(start_dir)
+    for _ in range(levels):
+        candidate = os.path.join(directory, filename)
+        if os.path.isfile(candidate):
+            return candidate
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            break
+        directory = parent
+    return None
 
 
-def classify_event(event, receiver, edge_rows, continuity_rows):
-    """Attach one or more classification tags to a detected spike."""
+def load_run_validity(results_dir):
+    """Read scenario / effective switches from the run manifest."""
+    validity = {
+        "scenario": None,
+        "dos_enabled": None,
+        "faults_enabled": None,
+        "lstm_enabled": None,
+        "manifest_path": None,
+        "valid": False,
+    }
+    manifest_path = _find_up(results_dir, "manifest.yaml")
+    resolved_path = _find_up(results_dir, "scenario_resolved.yaml")
+    if manifest_path:
+        validity["manifest_path"] = manifest_path
+        try:
+            with open(manifest_path, encoding="utf-8") as stream:
+                manifest = yaml.safe_load(stream) or {}
+        except Exception:
+            manifest = {}
+        validity["scenario"] = (
+            str(manifest.get("scenario") or "").strip().lower() or None)
+        validity["dos_enabled"] = manifest.get("dos_enabled")
+        validity["faults_enabled"] = manifest.get("faults_enabled")
+        validity["lstm_enabled"] = manifest.get("lstm_enabled", False)
+    # Pre-R10.1 manifests only recorded the scenario name; recover the
+    # effective switches from the resolved scenario config.
+    if resolved_path and validity["scenario"]:
+        try:
+            with open(resolved_path, encoding="utf-8") as stream:
+                cfg = yaml.safe_load(stream) or {}
+            sc = (cfg.get("scenarios") or {}).get(validity["scenario"]) or {}
+            if validity["dos_enabled"] is None:
+                validity["dos_enabled"] = sc.get("dos_enabled")
+            if validity["faults_enabled"] is None:
+                validity["faults_enabled"] = sc.get("faults_enabled")
+        except Exception:
+            pass
+    validity["valid"] = (
+        validity["scenario"] == "nominal"
+        and validity["dos_enabled"] is False
+        and validity["faults_enabled"] is False
+        and validity["lstm_enabled"] in (False, None)
+    )
+    return validity
+
+
+# ---------------------------------------------------------------------------
+# Tick-ordered first-anomaly detection (spec section 14-19)
+# ---------------------------------------------------------------------------
+
+def _delta_series(times, values):
+    pairs = sorted(
+        [(t, v) for t, v in zip(times, values) if math.isfinite(v)],
+        key=lambda p: p[0],
+    )
+    out = []
+    for k in range(1, len(pairs)):
+        t_prev, v_prev = pairs[k - 1]
+        t_k, v_k = pairs[k]
+        out.append((t_k, abs(v_k - v_prev)))
+    return out
+
+
+def _direct_series(times, values):
+    return sorted(
+        [(t, v) for t, v in zip(times, values) if math.isfinite(v)],
+        key=lambda p: p[0],
+    )
+
+
+def _mad(values):
+    finite_values = [v for v in values if math.isfinite(v)]
+    if not finite_values:
+        return 0.0
+    center = statistics.median(finite_values)
+    return statistics.median([abs(v - center) for v in finite_values])
+
+
+def _first_exceed(deviations, t0, floor, bl_start, bl_end, det_start, det_end):
+    base = [d for t, d in deviations if bl_start <= t <= bl_end and d > 0.0]
+    if base:
+        threshold = max(floor, statistics.median(base) + 6.0 * _mad(base))
+    else:
+        threshold = floor
+    for t, d in sorted(deviations):
+        if det_start <= t <= det_end and d > threshold:
+            return t, threshold, d
+    return None, threshold, None
+
+
+def _edge_signal(edge_rows, receiver, sender, field, kind):
+    rows = sorted(
+        [r for r in edge_rows
+         if r["_receiver"] == receiver and r["_sender"] == sender],
+        key=lambda r: r["_mission_time"],
+    )
+    times = [r["_mission_time"] for r in rows]
+    values = [number(r, field) for r in rows]
+    if kind == "delta":
+        return _delta_series(times, values)
+    return _direct_series(times, values)
+
+
+def _continuity_signal(cont_by_time, field, kind):
+    times = sorted(cont_by_time)
+    values = [number(cont_by_time[t], field) for t in times]
+    if kind == "delta":
+        return _delta_series(times, values)
+    return _direct_series(times, values)
+
+
+def determine_first_anomaly(receiver, dominant_sender, t0, edge_rows,
+                            continuity_rows, series,
+                            window_before=0.20, window_after=0.10,
+                            baseline_before=2.0, baseline_after=0.5):
+    """Detect, per signal, the earliest tick whose |delta| (or raw deviation)
+    exceeds a median+6*MAD baseline; the first anomaly is the earliest tick
+    across all signals, resolved to the lowest layer."""
+    det_start = t0 - window_before
+    det_end = t0 + window_after
+    bl_start = t0 - baseline_before
+    bl_end = t0 - baseline_after
+
+    self_cont = continuity_series(continuity_rows, receiver)
+    sender_cont = continuity_series(continuity_rows, dominant_sender)
+
+    signal_specs = []
+    for axis in ("x", "y", "z"):
+        signal_specs.append((
+            LAYER_SELF_RAW, "self_position_raw_%s" % axis, CAT_A,
+            _continuity_signal(self_cont, "raw_position_%s" % axis, "delta")))
+    signal_specs.append((
+        LAYER_SELF_RAW, "self_continuity_residual", CAT_A,
+        _continuity_signal(self_cont, "continuity_residual_norm", "direct")))
+    for axis in ("x", "y", "z"):
+        signal_specs.append((
+            LAYER_NEIGHBOR_RAW, "neighbor_position_raw_%s" % axis, CAT_B,
+            _edge_signal(edge_rows, receiver, dominant_sender,
+                         "neighbor_position_raw_%s" % axis, "delta")))
+    signal_specs.append((
+        LAYER_NEIGHBOR_RAW, "neighbor_continuity_residual", CAT_B,
+        _continuity_signal(sender_cont, "continuity_residual_norm", "direct")))
+    signal_specs.append((
+        LAYER_SOURCE, "neighbor_source_stamp_delta", CAT_C,
+        _edge_signal(edge_rows, receiver, dominant_sender,
+                     "neighbor_stamp_delta_ms", "direct")))
+    signal_specs.append((
+        LAYER_ALIGNMENT, "neighbor_alignment_delta", CAT_D,
+        _edge_signal(edge_rows, receiver, dominant_sender,
+                     "neighbor_alignment_delta_norm", "direct")))
+    signal_specs.append((
+        LAYER_ALIGNMENT, "self_alignment_delta", CAT_D,
+        _edge_signal(edge_rows, receiver, dominant_sender,
+                     "self_alignment_delta_norm", "direct")))
+    signal_specs.append((
+        LAYER_PREDICTOR, "neighbor_position_controller_x", CAT_E,
+        _edge_signal(edge_rows, receiver, dominant_sender,
+                     "neighbor_position_controller_x", "delta")))
+    signal_specs.append((
+        LAYER_PREDICTOR, "edge_weight", CAT_E,
+        _edge_signal(edge_rows, receiver, dominant_sender,
+                     "edge_weight", "delta")))
+    signal_specs.append((
+        LAYER_EDGE_ERROR, "edge_error_norm", None,
+        _edge_signal(edge_rows, receiver, dominant_sender,
+                     "edge_error_norm", "delta")))
+    sr = series.get(receiver, [])
+    signal_specs.append((
+        LAYER_COMBINED, "formation_error_control_norm", None,
+        _delta_series([item[0] for item in sr], [item[4] for item in sr])))
+
+    floors = {
+        LAYER_SELF_RAW: 0.02,
+        LAYER_NEIGHBOR_RAW: 0.02,
+        LAYER_SOURCE: 50.0,
+        LAYER_ALIGNMENT: 0.02,
+        LAYER_PREDICTOR: 0.02,
+        LAYER_EDGE_ERROR: 0.02,
+        LAYER_COMBINED: 0.02,
+    }
+
+    signal_times = {}
+    signal_thresholds = {}
+    signal_layer = {}
+    layer_times = {}
+    for layer, signal, _category, deviations in signal_specs:
+        t, threshold, _value = _first_exceed(
+            deviations, t0, floors[layer], bl_start, bl_end, det_start, det_end)
+        signal_times[signal] = t
+        signal_thresholds[signal] = threshold
+        signal_layer[signal] = layer
+        if t is not None:
+            if layer not in layer_times or t < layer_times[layer]:
+                layer_times[layer] = t
+
+    ordered = sorted(
+        [(t, signal_layer[signal], signal)
+         for signal, t in signal_times.items() if t is not None],
+        key=lambda item: item[0],
+    )
+    if not ordered:
+        return {
+            "signal_times": signal_times,
+            "signal_thresholds": signal_thresholds,
+            "layer_times": layer_times,
+            "first_time": None,
+            "first_layer": None,
+            "first_signal": None,
+            "ordered": [],
+        }
+    first_time, first_layer, first_signal = ordered[0]
+    return {
+        "signal_times": signal_times,
+        "signal_thresholds": signal_thresholds,
+        "layer_times": layer_times,
+        "first_time": first_time,
+        "first_layer": first_layer,
+        "first_signal": first_signal,
+        "ordered": ordered,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Classification (edge-specific, spec section 9-12)
+# ---------------------------------------------------------------------------
+
+def classify_event(event, receiver, edge_rows, continuity_rows, series):
     t0 = event["mission_time"]
     window = 0.25
-    tags = []
     detail = {}
 
-    nearby_edges = [
-        row for row in edge_rows
-        if row["_receiver"] == receiver
-        and abs(row["_mission_time"] - t0) <= window
+    at_tick = [
+        r for r in edge_rows
+        if r["_receiver"] == receiver and abs(r["_mission_time"] - t0) <= 1.0e-3
     ]
-    # The control tick immediately before the spike, used for transition
-    # checks (neighbor set, predictor, clamp).  Comparing against "all ticks
-    # before t0" would false-positive every transition.
-    prev_times = sorted({row["_mission_time"] for row in edge_rows
-                         if row["_receiver"] == receiver
-                         and row["_mission_time"] < t0})
+    prev_times = sorted({r["_mission_time"] for r in edge_rows
+                         if r["_receiver"] == receiver
+                         and r["_mission_time"] < t0})
+    before_edges = []
     if prev_times:
         prev_time = prev_times[-1]
         before_edges = [
-            row for row in edge_rows
-            if row["_receiver"] == receiver
-            and abs(row["_mission_time"] - prev_time) <= 1.0e-3
+            r for r in edge_rows
+            if r["_receiver"] == receiver
+            and abs(r["_mission_time"] - prev_time) <= 1.0e-3
         ]
-    else:
-        before_edges = []
 
-    # Dominant edge and axis at the spike tick.
-    at_tick = [
-        row for row in edge_rows
-        if row["_receiver"] == receiver
-        and abs(row["_mission_time"] - t0) <= 1.0e-3
-    ]
-    if at_tick:
-        dominant = max(at_tick, key=lambda r: abs(number(r, "edge_error_norm")))
-        axes = {
-            "x": abs(number(dominant, "edge_error_x")),
-            "y": abs(number(dominant, "edge_error_y")),
-            "z": abs(number(dominant, "edge_error_z")),
-        }
-        dominant_axis = max(axes, key=axes.get)
-        detail["dominant_edge"] = "%d->%d" % (
-            dominant["_sender"], dominant["_receiver"])
-        detail["dominant_axis"] = dominant_axis
-    else:
+    if not at_tick:
         detail["dominant_edge"] = "unknown"
         detail["dominant_axis"] = "unknown"
+        detail["dominant_sender"] = None
+        event["detail"] = detail
+        event["first_anomaly"] = None
+        event["tags"] = [CAT_I]
+        return event
 
-    # E: neighbor set / weight change.
-    def edge_signature(rows):
-        return tuple(sorted(
-            (row["_sender"], round(row["_weight"], 6)) for row in rows
-            if row["_weight"] > 0.0))
+    dominant = max(at_tick, key=lambda r: abs(number(r, "edge_error_norm")))
+    dominant_sender = dominant["_sender"]
+    axes = {
+        "x": abs(number(dominant, "edge_error_x")),
+        "y": abs(number(dominant, "edge_error_y")),
+        "z": abs(number(dominant, "edge_error_z")),
+    }
+    dominant_axis = max(axes, key=axes.get)
+    detail["dominant_edge"] = "%d->%d" % (dominant_sender, receiver)
+    detail["dominant_axis"] = dominant_axis
+    detail["dominant_sender"] = dominant_sender
 
-    before_sig = edge_signature(before_edges) if before_edges else None
-    at_sig = edge_signature(at_tick) if at_tick else None
-    if before_sig is not None and at_sig is not None and before_sig != at_sig:
-        tags.append(TAG_E)
-        detail["neighbor_set_change"] = True
-    else:
-        detail["neighbor_set_change"] = False
+    dominant_edge_rows = [
+        r for r in edge_rows
+        if r["_receiver"] == receiver and r["_sender"] == dominant_sender
+    ]
+    dominant_at = [
+        r for r in dominant_edge_rows if abs(r["_mission_time"] - t0) <= 1.0e-3
+    ]
+    dominant_before = [
+        r for r in before_edges if r["_sender"] == dominant_sender
+    ]
 
-    # F: predictor / stale transition.
-    def predictor_state(rows):
+    # Membership vs weight change (separated, spec section 12).
+    def senders(rows):
+        return tuple(sorted(r["_sender"] for r in rows if r["_weight"] > 0.0))
+
+    before_senders = senders(before_edges) if before_edges else None
+    at_senders = senders(at_tick)
+    detail["neighbor_membership_change"] = (
+        before_senders is not None and before_senders != at_senders)
+
+    detail["total_weight_before"] = (
+        sum(number(r, "total_weight") for r in before_edges)
+        if before_edges else float("nan"))
+    detail["total_weight_after"] = (
+        sum(number(r, "total_weight") for r in at_tick))
+
+    def edge_weight(rows):
+        return number(rows[0], "edge_weight") if rows else float("nan")
+
+    w_before = edge_weight(dominant_before)
+    w_after = edge_weight(dominant_at)
+    detail["dominant_edge_weight_before"] = w_before
+    detail["dominant_edge_weight_after"] = w_after
+    detail["dominant_edge_weight_delta"] = w_after - w_before
+    detail["dominant_edge_weight_change"] = (
+        math.isfinite(w_before) and math.isfinite(w_after)
+        and abs(w_after - w_before) > 1.0e-6)
+
+    # Edge-specific predictor / clamp transitions.
+    def flag_state(rows, field):
         if not rows:
             return None
-        return max(1 if number(r, "predictor_active") > 0.5 else 0
-                   for r in rows)
+        return max(1 if number(r, field) > 0.5 else 0 for r in rows)
 
-    before_pred = predictor_state(before_edges)
-    at_pred = predictor_state(at_tick)
-    if before_pred != at_pred:
-        tags.append(TAG_F)
-        detail["predictor_transition"] = (before_pred, at_pred)
-    else:
-        detail["predictor_transition"] = None
+    before_pred = flag_state(dominant_before, "predictor_active")
+    at_pred = flag_state(dominant_at, "predictor_active")
+    detail["predictor_transition"] = (
+        (before_pred, at_pred) if before_pred != at_pred else None)
+    detail["predictor_active"] = at_pred
 
-    # C: alignment clamp / used-age transition.
-    def clamp_state(rows):
-        if not rows:
-            return None
-        return max(1 if number(r, "alignment_clamped") > 0.5 else 0
-                   for r in rows)
+    before_clamp = flag_state(dominant_before, "alignment_clamped")
+    at_clamp = flag_state(dominant_at, "alignment_clamped")
+    detail["alignment_clamp_transition"] = (
+        (before_clamp, at_clamp) if before_clamp != at_clamp else None)
+    detail["alignment_clamped"] = at_clamp
 
-    before_clamp = clamp_state(before_edges)
-    at_clamp = clamp_state(at_tick)
-    if before_clamp != at_clamp:
-        tags.append(TAG_C)
-        detail["alignment_clamp_transition"] = (before_clamp, at_clamp)
-    else:
-        detail["alignment_clamp_transition"] = None
-
-    # D: source stamp delta / sequence skip.
+    # Edge-specific source stamp delta.
     stamp_deltas = [
-        number(r, "neighbor_stamp_delta_ms") for r in nearby_edges
+        number(r, "neighbor_stamp_delta_ms") for r in dominant_edge_rows
         if math.isfinite(number(r, "neighbor_stamp_delta_ms"))
     ]
-    detail["max_source_stamp_delta_ms"] = max(stamp_deltas) if stamp_deltas else float("nan")
-    if stamp_deltas and max(stamp_deltas) > 50.0:  # nominal ~20 ms period
-        tags.append(TAG_D)
+    detail["max_source_stamp_delta_ms"] = (
+        max(stamp_deltas) if stamp_deltas else float("nan"))
 
-    # G: reference relative change.
+    # Edge-specific ages.
+    detail["measurement_age_ms"] = (
+        number(dominant_at[0], "measurement_age_ms")
+        if dominant_at else float("nan"))
+    detail["alignment_requested_age_ms"] = (
+        number(dominant_at[0], "alignment_requested_age_ms")
+        if dominant_at else float("nan"))
+    detail["alignment_used_age_ms"] = (
+        number(dominant_at[0], "alignment_used_age_ms")
+        if dominant_at else float("nan"))
+
+    # Edge-specific relative motion residual.
+    motion_residuals = [
+        number(r, "relative_motion_residual_norm") for r in dominant_at
+        if math.isfinite(number(r, "relative_motion_residual_norm"))
+    ]
+    detail["relative_motion_residual_max"] = (
+        max(motion_residuals) if motion_residuals else float("nan"))
+
     ref_changes = [
         number(r, "reference_relative_x") ** 2
         + number(r, "reference_relative_y") ** 2
         + number(r, "reference_relative_z") ** 2
-        for r in at_tick
+        for r in dominant_at
     ]
     detail["reference_relative_norm"] = (
         math.sqrt(max(ref_changes)) if ref_changes else float("nan"))
 
-    # A / B: raw continuity residual (self vs neighbor).
-    self_rows = [
-        r for r in continuity_rows
-        if int(number(r, "uav_id")) == receiver
-        and abs(r["_mission_time"] - t0) <= window
-    ]
-    self_residuals = [
-        number(r, "continuity_residual_norm") for r in self_rows
-        if math.isfinite(number(r, "continuity_residual_norm"))
-    ]
-    detail["self_continuity_residual_max"] = (
-        max(self_residuals) if self_residuals else float("nan"))
-    base_self = [
-        number(r, "continuity_residual_norm") for r in continuity_rows
-        if int(number(r, "uav_id")) == receiver
-        and number(r, "continuity_residual_norm") > 0.0
-    ]
-    self_threshold = max(0.05, 5.0 * mad(base_self)) if base_self else 0.05
-    if self_residuals and max(self_residuals) > self_threshold:
-        tags.append(TAG_A)
+    # Raw continuity residual (self + dominant sender).
+    def cont_max(uav):
+        rows = [
+            r for r in continuity_rows
+            if int(number(r, "uav_id")) == uav
+            and abs(r["_mission_time"] - t0) <= window
+        ]
+        vals = [
+            number(r, "continuity_residual_norm") for r in rows
+            if math.isfinite(number(r, "continuity_residual_norm"))
+        ]
+        return max(vals) if vals else float("nan")
 
-    # B: raw neighbor (sender) state jump, via the sender's own continuity.
-    detail["neighbor_continuity_residual_max"] = float("nan")
-    if detail.get("dominant_edge"):
-        try:
-            dominant_sender = int(detail["dominant_edge"].split("->")[0])
-        except (ValueError, IndexError):
-            dominant_sender = None
-        if dominant_sender is not None:
-            sender_rows = [
-                r for r in continuity_rows
-                if int(number(r, "uav_id")) == dominant_sender
-                and abs(r["_mission_time"] - t0) <= window
-            ]
-            sender_residuals = [
-                number(r, "continuity_residual_norm") for r in sender_rows
-                if math.isfinite(number(r, "continuity_residual_norm"))
-            ]
-            detail["neighbor_continuity_residual_max"] = (
-                max(sender_residuals) if sender_residuals else float("nan"))
-            base_sender = [
-                number(r, "continuity_residual_norm") for r in continuity_rows
-                if int(number(r, "uav_id")) == dominant_sender
-                and number(r, "continuity_residual_norm") > 0.0
-            ]
-            sender_threshold = (
-                max(0.05, 5.0 * mad(base_sender)) if base_sender else 0.05)
-            if sender_residuals and max(sender_residuals) > sender_threshold:
-                tags.append(TAG_B)
+    detail["self_continuity_residual_max"] = cont_max(receiver)
+    detail["neighbor_continuity_residual_max"] = cont_max(dominant_sender)
 
-    # H: physically consistent relative motion (small residual while error jumped).
-    motion_residuals = [
-        number(r, "_motion_residual_norm") for r in at_tick
-        if math.isfinite(number(r, "_motion_residual_norm"))
-    ]
-    detail["relative_motion_residual_max"] = (
-        max(motion_residuals) if motion_residuals else float("nan"))
-    if event["jump"] > 0.0 and motion_residuals and max(motion_residuals) < 0.05:
-        tags.append(TAG_H)
+    first_anomaly = determine_first_anomaly(
+        receiver, dominant_sender, t0, edge_rows, continuity_rows, series)
+    detail["first_anomaly"] = first_anomaly
 
-    if not tags:
-        tags.append(TAG_I)
-
-    event["tags"] = tags
     event["detail"] = detail
+    event["first_anomaly"] = first_anomaly
+    event["tags"] = _event_tags(detail, first_anomaly)
     return event
 
 
-def write_provenance_csv(path, events, receiver_map):
+def _event_tags(detail, first_anomaly):
+    tags = []
+    layer = (first_anomaly or {}).get("first_layer")
+    if LAYER_CATEGORY.get(layer):
+        tags.append(LAYER_CATEGORY[layer])
+    if detail.get("neighbor_membership_change"):
+        tags.append("membership_change")
+    if detail.get("dominant_edge_weight_change"):
+        tags.append("weight_change")
+    if detail.get("predictor_transition") is not None:
+        tags.append("predictor_transition")
+    if detail.get("alignment_clamp_transition") is not None:
+        tags.append("alignment_clamp_transition")
+    if detail.get("max_source_stamp_delta_ms", float("nan")) > 50.0:
+        tags.append("source_gap_gt_50ms")
+    if not tags:
+        tags.append(CAT_I)
+    return tags
+
+
+def final_classification(event):
+    """Map the tick-ordered first anomaly to one of CAT_A..CAT_I."""
+    detail = event.get("detail", {})
+    fa = event.get("first_anomaly") or {}
+    ordered = fa.get("ordered", [])
+    if not ordered:
+        return CAT_I, []
+
+    first_time, first_layer, first_signal = ordered[0]
+    primary = LAYER_CATEGORY.get(first_layer, CAT_I)
+
+    mixed_window = 0.04
+    near = [
+        (t, layer, signal) for t, layer, signal in ordered[1:]
+        if layer != first_layer and t - first_time <= mixed_window
+    ]
+    ordering = [(first_layer, first_signal, first_time)]
+    ordering += [(layer, signal, t) for t, layer, signal in near]
+
+    # Derived-layer-only detection (edge error / combined jumped with no
+    # lower-layer anomaly): classify by physical consistency or artifact.
+    if primary is None:
+        mr = detail.get("relative_motion_residual_max", float("nan"))
+        if math.isfinite(mr) and mr < 0.05 and event.get("jump", 0.0) > 0.0:
+            return CAT_G, ordering
+        ref = detail.get("reference_relative_norm", float("nan"))
+        if math.isfinite(ref) and ref > 0.5:
+            return CAT_F, ordering
+        return CAT_I, ordering
+
+    if near:
+        return CAT_H, ordering
+    return primary, ordering
+
+
+# ---------------------------------------------------------------------------
+# CSV writers
+# ---------------------------------------------------------------------------
+
+def write_provenance_csv(path, events):
     columns = (
         "event_rank", "mission_time", "uav_id", "metric_source",
         "derivative", "error_before", "error_after",
         "dominant_edge", "dominant_axis",
-        "self_continuity_residual_max", "relative_motion_residual_max",
-        "max_source_stamp_delta_ms", "neighbor_set_change",
-        "predictor_transition", "alignment_clamp_transition", "tags",
+        "self_continuity_residual_max", "neighbor_continuity_residual_max",
+        "relative_motion_residual_max", "max_source_stamp_delta_ms",
+        "neighbor_membership_change", "dominant_edge_weight_change",
+        "predictor_transition", "alignment_clamp_transition",
+        "first_anomaly_time", "first_anomaly_layer", "first_anomaly_signal",
+        "final_classification", "tags",
     )
     with open(path, "w", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
         writer.writerow(columns)
         for rank, event in enumerate(events, start=1):
             detail = event["detail"]
+            fa = event.get("first_anomaly") or {}
+            classification, _ordering = final_classification(event)
             writer.writerow([
                 rank, "%.4f" % event["mission_time"], event["uav_id"],
                 event["metric_source"], "%.6f" % event["derivative"],
@@ -406,44 +712,94 @@ def write_provenance_csv(path, events, receiver_map):
                 detail.get("dominant_edge", ""),
                 detail.get("dominant_axis", ""),
                 detail.get("self_continuity_residual_max", ""),
+                detail.get("neighbor_continuity_residual_max", ""),
                 detail.get("relative_motion_residual_max", ""),
                 detail.get("max_source_stamp_delta_ms", ""),
-                detail.get("neighbor_set_change", ""),
+                detail.get("neighbor_membership_change", ""),
+                detail.get("dominant_edge_weight_change", ""),
                 detail.get("predictor_transition", ""),
                 detail.get("alignment_clamp_transition", ""),
+                "%.4f" % fa.get("first_time") if fa.get("first_time") else "",
+                fa.get("first_layer", ""),
+                fa.get("first_signal", ""),
+                classification,
                 ";".join(event["tags"]),
             ])
 
 
-def write_forensic_csv(path, edge_rows, continuity_rows, receiver, t0, window):
-    """Dump a small forensic window around the UAV1 representative spike."""
-    edge_window = [
-        row for row in edge_rows
-        if row["_receiver"] == receiver
-        and abs(row["_mission_time"] - t0) <= window
-    ]
-    continuity_window = [
-        row for row in continuity_rows
-        if int(number(row, "uav_id")) == receiver
-        and abs(row["_mission_time"] - t0) <= window
-    ]
-    edge_columns = list(edge_rows[0].keys()) if edge_rows else []
-    # Drop private underscore keys from the raw dict before writing.
-    edge_columns = [key for key in edge_columns if not key.startswith("_")]
+def write_edge_forensic_csv(path, edge_rows, receiver, sender, t0, window):
+    rows = sorted(
+        [r for r in edge_rows
+         if r["_receiver"] == receiver and r["_sender"] == sender
+         and abs(r["_mission_time"] - t0) <= window],
+        key=lambda r: r["_mission_time"],
+    )
+    columns = [key for key in (edge_rows[0].keys() if edge_rows else [])
+               if not key.startswith("_")]
     with open(path, "w", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
-        writer.writerow(["record_type", "uav_id", "mission_time"] + edge_columns)
-        for row in edge_window:
-            writer.writerow(
-                ["edge", receiver, "%.4f" % row["_mission_time"]]
-                + [row.get(key, "") for key in edge_columns])
-        cont_columns = [key for key in (continuity_rows[0].keys() if continuity_rows else [])
-                        if not key.startswith("_")]
-        writer.writerow(["record_type", "uav_id", "mission_time"] + cont_columns)
-        for row in continuity_window:
-            writer.writerow(
-                ["continuity", receiver, "%.4f" % row["_mission_time"]]
-                + [row.get(key, "") for key in cont_columns])
+        writer.writerow(columns)
+        for row in rows:
+            writer.writerow([row.get(key, "") for key in columns])
+
+
+CURATED_COLUMNS = (
+    "mission_time", "sender_id",
+    "self_position_raw_x", "self_position_raw_y", "self_position_raw_z",
+    "neighbor_position_raw_x", "neighbor_position_raw_y", "neighbor_position_raw_z",
+    "self_position_aligned_x", "self_position_aligned_y", "self_position_aligned_z",
+    "neighbor_position_aligned_x", "neighbor_position_aligned_y", "neighbor_position_aligned_z",
+    "self_position_controller_x", "self_position_controller_y", "self_position_controller_z",
+    "neighbor_position_controller_x", "neighbor_position_controller_y", "neighbor_position_controller_z",
+    "self_velocity_x", "self_velocity_y", "self_velocity_z",
+    "neighbor_velocity_x", "neighbor_velocity_y", "neighbor_velocity_z",
+    "self_source_stamp", "neighbor_source_stamp", "neighbor_stamp_delta_ms",
+    "measurement_age_ms", "alignment_requested_age_ms", "alignment_used_age_ms",
+    "alignment_clamped", "predictor_active", "prediction_horizon_ms",
+    "edge_weight", "total_weight",
+    "actual_relative_x", "actual_relative_y", "actual_relative_z",
+    "reference_relative_x", "reference_relative_y", "reference_relative_z",
+    "edge_error_x", "edge_error_y", "edge_error_z", "edge_error_norm",
+    "self_continuity_residual_norm", "neighbor_continuity_residual_norm",
+    "relative_motion_residual_norm",
+)
+
+
+def write_nominal_forensic_csv(path, edge_rows, continuity_rows, receiver,
+                               sender, t0, window):
+    rows = sorted(
+        [r for r in edge_rows
+         if r["_receiver"] == receiver and r["_sender"] == sender
+         and abs(r["_mission_time"] - t0) <= window],
+        key=lambda r: r["_mission_time"],
+    )
+    self_cont = continuity_series(continuity_rows, receiver)
+    sender_cont = continuity_series(continuity_rows, sender)
+    with open(path, "w", newline="", encoding="utf-8") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(list(CURATED_COLUMNS))
+        for row in rows:
+            t = row["_mission_time"]
+            self_row = self_cont.get(t)
+            sender_row = sender_cont.get(t)
+            values = []
+            for key in CURATED_COLUMNS:
+                if key == "mission_time":
+                    values.append("%.4f" % t)
+                elif key == "self_continuity_residual_norm":
+                    values.append(number(self_row, "continuity_residual_norm")
+                                  if self_row else "")
+                elif key == "neighbor_continuity_residual_norm":
+                    values.append(number(sender_row, "continuity_residual_norm")
+                                  if sender_row else "")
+                else:
+                    values.append(row.get(key, ""))
+            writer.writerow(values)
+
+
+def write_run_validity_yaml(path, validity):
+    with open(path, "w", encoding="utf-8") as stream:
+        yaml.safe_dump(validity, stream, allow_unicode=True, sort_keys=False)
 
 
 # ---------------------------------------------------------------------------
@@ -453,6 +809,16 @@ def write_forensic_csv(path, edge_rows, continuity_rows, receiver, t0, window):
 def _style_axis(ax):
     ax.grid(True, alpha=0.3)
     ax.legend(loc="best", fontsize=8)
+
+
+def _edge_rows_window(edge_rows, receiver, sender, t0, window=6.0):
+    rows = [
+        r for r in edge_rows
+        if r["_receiver"] == receiver and r["_sender"] == sender
+        and abs(r["_mission_time"] - t0) <= window
+    ]
+    rows.sort(key=lambda r: r["_mission_time"])
+    return rows
 
 
 def plot_edge_decomposition(path, edge_rows, receiver, series, t0, window=6.0):
@@ -502,11 +868,10 @@ def plot_edge_decomposition(path, edge_rows, receiver, series, t0, window=6.0):
         axes[2].plot([p[0] for p in points], [p[1] for p in points],
                      color=color, label="UAV%d->UAV%d wx" % (sender, receiver))
         axes[2].plot([p[0] for p in points], [p[2] for p in points],
-                     color=color, linestyle="--", label="UAV%d->UAV%d wy" % (sender, receiver))
-    axes[0].axvline(t0, color="red", alpha=0.5, linewidth=0.8)
-    axes[1].axvline(t0, color="red", alpha=0.5, linewidth=0.8)
-    axes[2].axvline(t0, color="red", alpha=0.5, linewidth=0.8)
+                     color=color, linestyle="--",
+                     label="UAV%d->UAV%d wy" % (sender, receiver))
     for ax in axes:
+        ax.axvline(t0, color="red", alpha=0.5, linewidth=0.8)
         _style_axis(ax)
     axes[2].set_xlabel("mission time (s)")
     fig.suptitle("UAV%d edge decomposition around t=%.2f s" % (receiver, t0))
@@ -515,97 +880,84 @@ def plot_edge_decomposition(path, edge_rows, receiver, series, t0, window=6.0):
     plt.close(fig)
 
 
-def plot_raw_vs_aligned(path, edge_rows, receiver, dominant_axis, t0, window=6.0):
+def plot_raw_aligned_controller(path, edge_rows, receiver, sender, axis, t0,
+                                window=6.0):
     fig, ax = plt.subplots(figsize=(11, 5))
-    rows = [
-        row for row in edge_rows
-        if row["_receiver"] == receiver
-        and abs(row["_mission_time"] - t0) <= window
-    ]
-    rows.sort(key=lambda row: row["_mission_time"])
-    axis_index = {"x": 0, "y": 1, "z": 2}[dominant_axis]
-    key_raw_self = "self_position_raw_%s" % dominant_axis
-    key_aligned_self = "self_position_controller_%s" % dominant_axis
-    key_raw_nb = "neighbor_position_raw_%s" % dominant_axis
-    key_aligned_nb = "neighbor_position_controller_%s" % dominant_axis
-    times = [row["_mission_time"] for row in rows]
-    ax.plot(times, [number(row, key_raw_self) for row in rows],
-            color=COLORS[0], label="self raw %s" % dominant_axis)
-    ax.plot(times, [number(row, key_aligned_self) for row in rows],
-            color=COLORS[0], linestyle="--", label="self controller %s" % dominant_axis)
-    ax.plot(times, [number(row, key_raw_nb) for row in rows],
-            color=COLORS[1], label="neighbor raw %s" % dominant_axis)
-    ax.plot(times, [number(row, key_aligned_nb) for row in rows],
-            color=COLORS[1], linestyle="--",
-            label="neighbor controller %s" % dominant_axis)
+    rows = _edge_rows_window(edge_rows, receiver, sender, t0, window)
+    times = [r["_mission_time"] for r in rows]
+    ax.plot(times, [number(r, "self_position_raw_%s" % axis) for r in rows],
+            color=COLORS[0], label="self raw %s" % axis)
+    ax.plot(times, [number(r, "self_position_aligned_%s" % axis) for r in rows],
+            color=COLORS[0], linestyle="--", label="self aligned %s" % axis)
+    ax.plot(times, [number(r, "self_position_controller_%s" % axis) for r in rows],
+            color=COLORS[0], linestyle=":", label="self controller %s" % axis)
+    ax.plot(times, [number(r, "neighbor_position_raw_%s" % axis) for r in rows],
+            color=COLORS[1], label="neighbor raw %s" % axis)
+    ax.plot(times, [number(r, "neighbor_position_aligned_%s" % axis) for r in rows],
+            color=COLORS[1], linestyle="--", label="neighbor aligned %s" % axis)
+    ax.plot(times, [number(r, "neighbor_position_controller_%s" % axis) for r in rows],
+            color=COLORS[1], linestyle=":", label="neighbor controller %s" % axis)
     ax.axvline(t0, color="red", alpha=0.5, linewidth=0.8)
     _style_axis(ax)
     ax.set_xlabel("mission time (s)")
-    ax.set_ylabel("%s position (m, world)" % dominant_axis)
-    ax.set_title("UAV%d raw vs aligned/controller on dominant axis %s"
-                 % (receiver, dominant_axis))
+    ax.set_ylabel("%s position (m, world)" % axis)
+    ax.set_title("UAV%d raw / aligned / controller on %s (edge %d->%d)"
+                 % (receiver, axis, sender, receiver))
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)
 
 
-def plot_motion_consistency(path, edge_rows, receiver, t0, window=6.0):
+def plot_motion_consistency(path, edge_rows, receiver, sender, t0, window=6.0):
     fig, ax = plt.subplots(figsize=(11, 5))
-    rows = [
-        row for row in edge_rows
-        if row["_receiver"] == receiver
-        and abs(row["_mission_time"] - t0) <= window
-    ]
-    rows.sort(key=lambda row: row["_mission_time"])
-    times = [row["_mission_time"] for row in rows]
-    ax.plot(times, [number(row, "measured_delta_relative_x") for row in rows],
+    rows = _edge_rows_window(edge_rows, receiver, sender, t0, window)
+    times = [r["_mission_time"] for r in rows]
+    ax.plot(times, [number(r, "measured_delta_relative_x") for r in rows],
             color=COLORS[0], label="measured dx")
-    ax.plot(times, [number(row, "predicted_delta_relative_x") for row in rows],
+    ax.plot(times, [number(r, "predicted_delta_relative_x") for r in rows],
             color=COLORS[0], linestyle="--", label="predicted dx")
-    ax.plot(times, [number(row, "relative_motion_residual_norm") for row in rows],
+    ax.plot(times, [number(r, "relative_motion_residual_norm") for r in rows],
             color="black", linewidth=1.5, label="motion residual norm")
     ax.axvline(t0, color="red", alpha=0.5, linewidth=0.8)
     _style_axis(ax)
     ax.set_xlabel("mission time (s)")
     ax.set_ylabel("relative position delta (m)")
-    ax.set_title("UAV%d relative-motion consistency" % receiver)
+    ax.set_title("UAV%d relative-motion consistency (edge %d->%d)"
+                 % (receiver, sender, receiver))
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)
 
 
-def plot_source_timing(path, edge_rows, receiver, t0, window=6.0):
+def plot_source_timing(path, edge_rows, receiver, sender, t0, window=6.0):
     fig, axes = plt.subplots(3, 1, figsize=(11, 9), sharex=True)
-    rows = [
-        row for row in edge_rows
-        if row["_receiver"] == receiver
-        and abs(row["_mission_time"] - t0) <= window
-    ]
-    rows.sort(key=lambda row: row["_mission_time"])
-    times = [row["_mission_time"] for row in rows]
-    axes[0].plot(times, [number(row, "neighbor_stamp_delta_ms") for row in rows],
+    rows = _edge_rows_window(edge_rows, receiver, sender, t0, window)
+    times = [r["_mission_time"] for r in rows]
+    axes[0].plot(times, [number(r, "neighbor_stamp_delta_ms") for r in rows],
                  color=COLORS[0], label="source dt (ms)")
-    axes[1].plot(times, [number(row, "measurement_age_ms") for row in rows],
+    axes[1].plot(times, [number(r, "measurement_age_ms") for r in rows],
                  color=COLORS[0], label="measurement age")
-    axes[1].plot(times, [number(row, "alignment_requested_age_ms") for row in rows],
+    axes[1].plot(times, [number(r, "alignment_requested_age_ms") for r in rows],
                  color=COLORS[1], label="alignment requested age")
-    axes[1].plot(times, [number(row, "alignment_used_age_ms") for row in rows],
+    axes[1].plot(times, [number(r, "alignment_used_age_ms") for r in rows],
                  color=COLORS[2], label="alignment used age")
-    axes[2].plot(times, [number(row, "alignment_clamped") for row in rows],
+    axes[2].plot(times, [number(r, "alignment_clamped") for r in rows],
                  color=COLORS[0], label="clamp flag")
-    axes[2].plot(times, [number(row, "predictor_active") for row in rows],
+    axes[2].plot(times, [number(r, "predictor_active") for r in rows],
                  color=COLORS[1], label="predictor flag")
     for ax in axes:
         ax.axvline(t0, color="red", alpha=0.5, linewidth=0.8)
         _style_axis(ax)
     axes[2].set_xlabel("mission time (s)")
-    fig.suptitle("UAV%d source/alignment timing" % receiver)
+    fig.suptitle("UAV%d source/alignment timing (edge %d->%d)"
+                 % (receiver, sender, receiver))
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)
 
 
-def plot_three_paths(path, edge_rows, formation_timing_path):
+def plot_three_paths(path, edge_rows, formation_timing_path, t0=None,
+                     window=None):
     fig, ax = plt.subplots(figsize=(11, 5))
     series = reconstruct_formation_error(edge_rows)
     for receiver in sorted(series):
@@ -624,100 +976,224 @@ def plot_three_paths(path, edge_rows, formation_timing_path):
             ax.plot([p[0] for p in points], [p[1] for p in points],
                     color=COLORS[(uav - 1) % len(COLORS)], linestyle="--",
                     alpha=0.6, label="atomic UAV%d" % uav)
+    if t0 is not None and window is not None:
+        ax.set_xlim(t0 - window, t0 + window)
+    elif t0 is not None:
+        ax.axvline(t0, color="red", alpha=0.5, linewidth=0.8)
     _style_axis(ax)
     ax.set_xlabel("mission time (s)")
     ax.set_ylabel("formation error norm (m)")
-    ax.set_title("formation error control / atomic paths")
+    ax.set_title("formation error control / atomic paths "
+                 "(reference requires paper offline output)")
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)
 
 
-def plot_classification(path, events):
-    counts = {tag: 0 for tag in ALL_TAGS}
-    for event in events:
-        for tag in event["tags"]:
-            if tag in counts:
-                counts[tag] += 1
-    labels = [tag for tag in ALL_TAGS if counts[tag] > 0]
-    values = [counts[tag] for tag in labels]
-    if not values:
-        labels = [TAG_I]
-        values = [len(events)]
-    fig, ax = plt.subplots(figsize=(10, 6))
-    colors = plt.cm.viridis(np.linspace(0.2, 0.9, len(labels)))
-    ax.barh(labels, values, color=colors)
-    ax.set_xlabel("count")
-    ax.set_title("Top-spike classification")
-    fig.tight_layout()
-    fig.savefig(path, dpi=150)
-    plt.close(fig)
-    return counts
-
-
-def final_root_cause(events):
-    """Collapse per-event tags into one of the ROOT_CAUSES categories."""
-    tag_set = set()
-    for event in events:
-        tag_set.update(event["tags"])
-    mapping = {
-        TAG_A: "A. Raw MAVROS/self state discontinuity",
-        TAG_B: "B. Raw neighbor/network state discontinuity",
-        TAG_C: "C. Causal alignment discontinuity",
-        TAG_D: "B. Raw neighbor/network state discontinuity",
-        TAG_E: "D. Neighbor set/weight discontinuity",
-        TAG_F: "B. Raw neighbor/network state discontinuity",
-        TAG_G: "E. Recorder/offline metric artifact",
-        TAG_H: "F. Physically real relative-motion transient",
-    }
-    causes = sorted({mapping[tag] for tag in tag_set if tag in mapping})
-    if len(causes) > 1:
-        return "G. Multiple causes (%s)" % ", ".join(causes)
-    if causes:
-        return causes[0]
-    return "H. Evidence still insufficient"
-
-
-def first_anomalous_phrase(event):
-    """Name the lowest-level quantity that first changed, for the REPORT line."""
+def plot_first_anomaly_timeline(path, event, edge_rows, continuity_rows,
+                                series, t0):
+    """Layer-by-layer |delta| with the first detected anomaly per layer."""
     detail = event.get("detail", {})
-    edge = detail.get("dominant_edge", "unknown")
-    axis = detail.get("dominant_axis", "x")
-    tags = event.get("tags", [])
-    uav = event.get("uav_id", "?")
-    if TAG_A in tags:
-        return "self raw %s 位置（UAV%d）" % (axis, uav)
-    if TAG_B in tags:
-        return "neighbor raw %s 位置（边 %s）" % (axis, edge)
-    if TAG_C in tags:
-        return "causal alignment 校正（边 %s 的 %s 轴）" % (edge, axis)
-    if TAG_D in tags:
-        return "source sample 跳帧/替换（边 %s）" % edge
-    if TAG_E in tags:
-        return "neighbor set/weight（UAV%d）" % uav
-    if TAG_F in tags:
-        return "predictor/stale 状态切换（边 %s）" % edge
-    if TAG_G in tags:
-        return "reference 相对位置（边 %s）" % edge
-    return "边 %s 的 %s 轴 formation 误差" % (edge, axis)
+    sender = detail.get("dominant_sender")
+    fa = event.get("first_anomaly") or {}
+    layer_times = fa.get("layer_times", {})
+
+    fig, axes = plt.subplots(6, 1, figsize=(11, 14), sharex=True)
+    x0, x1 = t0 - 0.20, t0 + 0.10
+
+    def plot_series(ax, deviations, label, color):
+        if not deviations:
+            return
+        ts = [t for t, _ in deviations]
+        ds = [d for _, d in deviations]
+        ax.plot(ts, ds, color=color, label=label)
+
+    self_cont = continuity_series(continuity_rows, event["uav_id"])
+    sender_cont = continuity_series(continuity_rows, sender)
+
+    layers = []
+    layers.append((
+        LAYER_SELF_RAW, axes[0],
+        [_continuity_signal(self_cont, "raw_position_%s" % a, "delta")
+         for a in ("x", "y", "z")]
+        + [_continuity_signal(self_cont, "continuity_residual_norm", "direct")]))
+    layers.append((
+        LAYER_NEIGHBOR_RAW, axes[1],
+        [_edge_signal(edge_rows, event["uav_id"], sender,
+                      "neighbor_position_raw_%s" % a, "delta") for a in ("x", "y", "z")]
+        + [_continuity_signal(sender_cont, "continuity_residual_norm", "direct")]))
+    layers.append((
+        LAYER_SOURCE, axes[2],
+        [_edge_signal(edge_rows, event["uav_id"], sender,
+                      "neighbor_stamp_delta_ms", "direct")]))
+    layers.append((
+        LAYER_ALIGNMENT, axes[3],
+        [_edge_signal(edge_rows, event["uav_id"], sender,
+                      "neighbor_alignment_delta_norm", "direct"),
+         _edge_signal(edge_rows, event["uav_id"], sender,
+                      "self_alignment_delta_norm", "direct")]))
+    layers.append((
+        LAYER_PREDICTOR, axes[4],
+        [_edge_signal(edge_rows, event["uav_id"], sender,
+                      "neighbor_position_controller_x", "delta"),
+         _edge_signal(edge_rows, event["uav_id"], sender, "edge_weight", "delta")]))
+    layers.append((
+        LAYER_EDGE_ERROR, axes[5],
+        [_edge_signal(edge_rows, event["uav_id"], sender,
+                      "edge_error_norm", "delta")]))
+
+    for layer, ax, sigs in layers:
+        for k, sig in enumerate(sigs):
+            plot_series(ax, sig, layer, COLORS[k % len(COLORS)])
+        ax.set_xlim(x0, x1)
+        ax.set_ylabel(layer)
+        ax.grid(True, alpha=0.3)
+        anomaly_t = layer_times.get(layer)
+        if anomaly_t is not None:
+            ax.axvline(anomaly_t, color="red", linestyle="--", linewidth=1.2)
+        if layer == LAYER_SELF_RAW:
+            ax.set_title("first-anomaly timeline (red = first detected anomaly)")
+    axes[-1].set_xlabel("mission time (s)")
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
+# ---------------------------------------------------------------------------
+# Report
+# ---------------------------------------------------------------------------
+
+def _tstr(value):
+    if value is None:
+        return "none"
+    if isinstance(value, (tuple, list)):
+        return "%s -> %s" % tuple(value)
+    return str(value)
+
+
+def _fmt_anomaly_phrase(event):
+    fa = event.get("first_anomaly") or {}
+    signal = fa.get("first_signal")
+    layer = fa.get("first_layer")
+    time = fa.get("first_time")
+    if signal is None:
+        return "未检测到低层异常（证据不足）", None, None
+    return SIGNAL_ZH.get(signal, signal), layer, time
+
+
+def _source_gap_class(delta_ms):
+    if not math.isfinite(delta_ms):
+        return "n/a"
+    if delta_ms > 1000.0:
+        return ">1 s"
+    if delta_ms > 100.0:
+        return ">100 ms"
+    if delta_ms > 50.0:
+        return ">50 ms"
+    return "<=50 ms (nominal)"
+
+
+def _final_one_liner(event, valid):
+    if not valid:
+        return ("INVALID RUN FOR R10.1 NOMINAL FORENSIC — 不生成 nominal root cause。")
+    fa = event.get("first_anomaly") or {}
+    if fa.get("first_time") is None:
+        return ("在严格 nominal 条件下未检测到明确的低层异常，证据不足（I）。")
+    signal_zh, layer, time = _fmt_anomaly_phrase(event)
+    classification, ordering = final_classification(event)
+    later = []
+    for l, s, t in ordering[1:3]:
+        later.append("%s(%.3fs)" % (SIGNAL_ZH.get(s, s), t))
+    later_str = "，随后 " + "、".join(later) if later else ""
+    return ("在严格 nominal 条件下，UAV%d 约 %.2f s 残余 formation spike 的最早异常量是 "
+            "%s（%s 层），发生于 %.3f s%s，因此当前最可能根因是 %s。"
+            % (event.get("uav_id", 1), event.get("mission_time", 0.0),
+               signal_zh, layer, time, later_str, classification))
+
+
+# ---------------------------------------------------------------------------
+# Main
+# ---------------------------------------------------------------------------
+
+def nearest_tick(series, receiver, target, window):
+    pts = [(t, n) for t, *_x, n in series.get(receiver, [])
+           if abs(t - target) <= window]
+    if not pts:
+        return None
+    return min(pts, key=lambda p: abs(p[0] - target))[0]
+
+
+def local_peak(series, receiver, target, window):
+    pts = sorted([(t, n) for t, *_x, n in series.get(receiver, [])
+                  if abs(t - target) <= window], key=lambda p: p[0])
+    if not pts:
+        return None, None
+    best_time, best_delta = None, -1.0
+    for k in range(1, len(pts)):
+        delta = abs(pts[k][1] - pts[k - 1][1])
+        if delta > best_delta:
+            best_delta = delta
+            best_time = pts[k][0]
+    return best_time, best_delta
+
+
+def oscillation_note(series, receiver, center, half_width=2.0):
+    """Summarize whether the residual is an isolated spike or a persistent
+    limit-cycle oscillation (diagnostic only, no controller change)."""
+    pts = sorted([(t, n) for t, *_x, n in series.get(receiver, [])
+                  if abs(t - center) <= half_width and math.isfinite(n)],
+                 key=lambda p: p[0])
+    if len(pts) < 4:
+        return None
+    norms = [n for _t, n in pts]
+    peaks = []
+    for k in range(1, len(pts) - 1):
+        if norms[k] >= norms[k - 1] and norms[k] >= norms[k + 1] \
+                and norms[k] > 0.05:
+            peaks.append(pts[k][0])
+    if len(peaks) < 2:
+        return {
+            "oscillatory": False,
+            "peak_count": len(peaks),
+            "min": min(norms),
+            "max": max(norms),
+            "period_s": None,
+        }
+    periods = [peaks[k] - peaks[k - 1] for k in range(1, len(peaks))]
+    period = statistics.median(periods) if periods else None
+    return {
+        "oscillatory": True,
+        "peak_count": len(peaks),
+        "min": min(norms),
+        "max": max(norms),
+        "period_s": period,
+    }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results_dir", help="directory holding the R10 diagnostics")
     parser.add_argument("--out_dir", default=None,
-                        help="output directory (default: <results_dir>/R10_formation_error_provenance)")
+                        help="output directory (default: <results_dir>/R10_1_nominal_spike_forensic)")
     parser.add_argument("--uav", type=int, default=1,
                         help="representative UAV id for the forensic case (1-based)")
     parser.add_argument("--min-time", type=float, default=8.0)
     parser.add_argument("--max-time", type=float, default=90.0)
     parser.add_argument("--top-n", type=int, default=20)
+    parser.add_argument("--target-time", type=float, default=None,
+                        help="pin the forensic case to a mission time (e.g. 30.24)")
+    parser.add_argument("--window", type=float, default=0.75,
+                        help="search window (s) around --target-time")
     args = parser.parse_args()
 
     results_dir = os.path.abspath(args.results_dir)
     out_dir = args.out_dir or os.path.join(
-        results_dir, "R10_formation_error_provenance")
+        results_dir, "R10_1_nominal_spike_forensic")
     os.makedirs(out_dir, exist_ok=True)
+
+    validity = load_run_validity(results_dir)
+    valid = validity["valid"]
+    write_run_validity_yaml(os.path.join(out_dir, "run_validity.yaml"), validity)
 
     edge_path = find_file(results_dir, "formation_edge_diagnostics.csv")
     continuity_path = find_file(
@@ -748,127 +1224,249 @@ def main():
         for spike in spikes:
             spike["uav_id"] = receiver
             spike["metric_source"] = "control"
-            classify_event(spike, receiver, edge_rows, continuity_rows)
+            classify_event(spike, receiver, edge_rows, continuity_rows, series)
             events.append(spike)
     events.sort(key=lambda event: event["jump"], reverse=True)
     events = events[:args.top_n]
 
-    # Representative UAV1 forensic case: auto-locate its peak.
-    uav_events = [event for event in events if event["uav_id"] == args.uav]
-    if not uav_events:
-        uav_events = events[:1] if events else []
-    representative = uav_events[0] if uav_events else None
-    if representative is None:
-        peak_time = args.min_time + (args.max_time - args.min_time) / 2.0
+    # Representative case: target-time mode pins it, otherwise auto-pick.
+    tick_time = None
+    if args.target_time is not None:
+        requested = args.target_time
+        tick_time = nearest_tick(series, args.uav, requested, args.window)
+        local_peak_time, local_peak_delta = local_peak(
+            series, args.uav, requested, args.window)
+        # Classify at the actual local peak (the real spike); fall back to the
+        # nearest control tick, then to the raw requested time.
+        if local_peak_time is not None:
+            peak_time = local_peak_time
+        elif tick_time is not None:
+            peak_time = tick_time
+        else:
+            peak_time = requested
     else:
-        peak_time = representative["mission_time"]
+        requested = None
+        uav_events = [e for e in events if e["uav_id"] == args.uav]
+        representative_auto = uav_events[0] if uav_events else (events[0] if events else None)
+        peak_time = representative_auto["mission_time"] if representative_auto \
+            else args.min_time + (args.max_time - args.min_time) / 2.0
+        local_peak_time, local_peak_delta = peak_time, None
 
-    forensic_name = "UAV%d_%.4fs_forensic.csv" % (args.uav, peak_time)
-    write_forensic_csv(
-        os.path.join(out_dir, forensic_name), edge_rows, continuity_rows,
-        args.uav, peak_time, window=0.5)
+    # The forensic case is always (re)classified at peak_time for args.uav so
+    # the dominant edge / axis / first anomaly are consistent with the tick
+    # being reported -- never inherited from an unrelated top-N spike event.
+    representative = {
+        "uav_id": args.uav,
+        "mission_time": peak_time,
+        "derivative": local_peak_delta if local_peak_delta is not None else 0.0,
+        "error_before": 0.0,
+        "error_after": 0.0,
+        "jump": local_peak_delta if local_peak_delta is not None else 0.0,
+        "metric_source": "control",
+    }
+    classify_event(representative, args.uav, edge_rows, continuity_rows, series)
 
+    detail = representative.get("detail", {})
+    dominant_sender = detail.get("dominant_sender")
+    dominant_axis = detail.get("dominant_axis", "x")
+    if dominant_axis not in ("x", "y", "z"):
+        dominant_axis = "x"
+    if dominant_sender is None:
+        # fall back: the sender with the largest |edge error| near peak_time
+        candidates = [
+            r for r in edge_rows
+            if r["_receiver"] == args.uav
+            and abs(r["_mission_time"] - peak_time) <= args.window
+        ]
+        if candidates:
+            dominant_sender = max(
+                candidates, key=lambda r: abs(number(r, "edge_error_norm")))[
+                "_sender"]
+        else:
+            dominant_sender = 3
+
+    # Outputs (spec section 40).
     write_provenance_csv(
-        os.path.join(out_dir, "top_spike_provenance.csv"), events, series)
+        os.path.join(out_dir, "top_spike_provenance.csv"), events)
 
-    # Plots.
+    # Canonical name anchored to the requested historical target when a
+    # --target-time is given (spec section 40); otherwise fall back to the
+    # actual classified tick.
+    if args.target_time is not None:
+        target_tag = ("%.2f" % args.target_time).replace(".", "p")
+        nominal_forensic = "UAV%d_nominal_%s_forensic.csv" % (args.uav, target_tag)
+    else:
+        nominal_forensic = "UAV%d_%.4fs_forensic.csv" % (args.uav, peak_time)
+    write_nominal_forensic_csv(
+        os.path.join(out_dir, nominal_forensic),
+        edge_rows, continuity_rows, args.uav, dominant_sender, peak_time,
+        window=0.5)
+
+    incoming_senders = sorted({r["_sender"] for r in edge_rows
+                               if r["_receiver"] == args.uav})
+    for sender in incoming_senders:
+        write_edge_forensic_csv(
+            os.path.join(out_dir, "edge_%dto%d_forensic.csv"
+                         % (sender, args.uav)),
+            edge_rows, args.uav, sender, peak_time, window=0.5)
+
     plot_edge_decomposition(
-        os.path.join(out_dir, "uav1_edge_decomposition.png"),
-        edge_rows, args.uav, series, peak_time)
-    dominant_axis = representative["detail"]["dominant_axis"] \
-        if representative and representative["detail"]["dominant_axis"] != "unknown" \
-        else "x"
-    plot_raw_vs_aligned(
-        os.path.join(out_dir, "uav1_raw_vs_aligned.png"),
-        edge_rows, args.uav, dominant_axis, peak_time)
+        os.path.join(out_dir, "nominal_edge_decomposition.png"),
+        edge_rows, args.uav, series, peak_time, window=6.0)
+    plot_raw_aligned_controller(
+        os.path.join(out_dir, "nominal_raw_aligned_controller.png"),
+        edge_rows, args.uav, dominant_sender, dominant_axis, peak_time)
     plot_motion_consistency(
-        os.path.join(out_dir, "uav1_motion_consistency.png"),
-        edge_rows, args.uav, peak_time)
+        os.path.join(out_dir, "nominal_motion_consistency.png"),
+        edge_rows, args.uav, dominant_sender, peak_time)
     plot_source_timing(
-        os.path.join(out_dir, "uav1_source_timing.png"),
-        edge_rows, args.uav, peak_time)
+        os.path.join(out_dir, "nominal_source_timing.png"),
+        edge_rows, args.uav, dominant_sender, peak_time)
     plot_three_paths(
-        os.path.join(out_dir, "formation_three_paths.png"),
-        edge_rows, formation_timing_path)
-    classification_counts = plot_classification(
-        os.path.join(out_dir, "top20_spike_classification.png"), events)
+        os.path.join(out_dir, "nominal_three_paths.png"),
+        edge_rows, formation_timing_path, peak_time, window=1.5)
+    plot_first_anomaly_timeline(
+        os.path.join(out_dir, "nominal_first_anomaly_timeline.png"),
+        representative, edge_rows, continuity_rows, series, peak_time)
+
+    if valid:
+        classification, ordering = final_classification(representative)
+    else:
+        classification, ordering = None, []
 
     # REPORT.md
-    def _tstr(value):
-        if value is None:
-            return "none"
-        if isinstance(value, (tuple, list)):
-            return "%s -> %s" % tuple(value)
-        return str(value)
+    lines = []
+    lines.append("# R10.1 nominal spike forensic REPORT\n")
 
-    report_lines = []
-    report_lines.append("# R10 formation-error provenance REPORT\n")
-    report_lines.append("## Representative case: UAV%d at t=%.4f s\n"
-                        % (args.uav, peak_time))
-    if representative:
-        detail = representative["detail"]
-        report_lines.append("- dominant edge: %s" % detail.get("dominant_edge"))
-        report_lines.append("- dominant axis: %s" % detail.get("dominant_axis"))
-        report_lines.append("- self continuity residual (max): %.6f m"
-                            % detail.get("self_continuity_residual_max", float("nan")))
-        report_lines.append("- relative motion residual (max): %.6f m"
-                            % detail.get("relative_motion_residual_max", float("nan")))
-        report_lines.append("- max source stamp delta: %.3f ms"
-                            % detail.get("max_source_stamp_delta_ms", float("nan")))
-        report_lines.append("- neighbor set change: %s"
-                            % detail.get("neighbor_set_change"))
-        report_lines.append("- predictor transition: %s"
-                            % _tstr(detail.get("predictor_transition")))
-        report_lines.append("- alignment clamp transition: %s"
-                            % _tstr(detail.get("alignment_clamp_transition")))
-        report_lines.append("- classification tags: %s"
-                            % "; ".join(representative["tags"]))
-    report_lines.append("\n## Q&A\n")
-    report_lines.append("- Q1 dominant axis: %s"
-                        % (representative["detail"]["dominant_axis"] if representative else "n/a"))
-    report_lines.append("- Q2 dominant edge: %s"
-                        % (representative["detail"]["dominant_edge"] if representative else "n/a"))
-    report_lines.append("- Q3 first-anomalous quantity: %s"
-                        % (first_anomalous_phrase(representative)
-                           if representative else "n/a"))
-    report_lines.append("- Q4 raw jump explained by velocity: see motion residual")
-    report_lines.append("- Q5 source stamp continuity: see source dt plot")
-    report_lines.append("- Q6 source sequence reliability: NOTE snapshot.seq is an "
-                        "internal controller counter, not MAVROS header.seq; use "
-                        "source_stamp as authoritative.")
-    report_lines.append("- Q7 alignment requested/used age discontinuity: see clamp flag")
-    report_lines.append("- Q8 state_alignment_max_age clamp: %s"
-                        % (_tstr(representative["detail"]["alignment_clamp_transition"]) if representative else "n/a"))
-    report_lines.append("- Q9 predictor/stale transition: %s"
-                        % (_tstr(representative["detail"]["predictor_transition"]) if representative else "n/a"))
-    report_lines.append("- Q10 neighbor set / total weight change: %s"
-                        % (representative["detail"]["neighbor_set_change"] if representative else "n/a"))
-    report_lines.append("- Q11 control/atomic/reference ordering: control path "
-                        "reconstructed from edge rows; atomic path requires "
-                        "formation_timing_diagnostics.csv (present=%s)."
-                        % bool(formation_timing_path))
-    report_lines.append("- Q12 shared pattern across top spikes: %s"
-                        % "; ".join("%s=%d" % (tag, count)
-                                    for tag, count in classification_counts.items()
-                                    if count > 0))
-    report_lines.append("\n## Classification counts\n")
-    for tag in ALL_TAGS:
-        if classification_counts.get(tag, 0) > 0:
-            report_lines.append("- %s: %d" % (tag, classification_counts[tag]))
-    report_lines.append("\n## Final root-cause classification\n")
-    report_lines.append(final_root_cause(events))
-    report_lines.append("\n> R9-A 中最早出现的 formation/state-error 尖峰，具体是由 "
-                        "%s 首先发生变化导致。"
-                        % (first_anomalous_phrase(representative)
-                           if representative else "unknown"))
+    lines.append("## Run validity\n")
+    lines.append("- scenario: %s" % _tstr(validity["scenario"]))
+    lines.append("- dos_enabled: %s" % _tstr(validity["dos_enabled"]))
+    lines.append("- faults_enabled: %s" % _tstr(validity["faults_enabled"]))
+    lines.append("- lstm_enabled: %s" % _tstr(validity["lstm_enabled"]))
+    lines.append("- valid_for_nominal_forensic: %s" % str(valid).lower())
+    if not valid:
+        lines.append("\n> INVALID RUN FOR R10.1 NOMINAL FORENSIC — "
+                     "本次运行不是严格 nominal，不生成 nominal root cause。\n")
+
+    lines.append("## Historical vs current local peak\n")
+    if requested is not None:
+        lines.append("- requested target (R9-A historical): %.2f s" % requested)
+        lines.append("- nearest control tick to target: %s"
+                     % ("%.4f s" % tick_time if tick_time is not None else "n/a"))
+        lines.append("- actual local peak (max |delta| in +-%.2f s): %s"
+                     % (args.window,
+                        "%.4f s" % local_peak_time if local_peak_time is not None else "n/a"))
+        lines.append("- classified tick: %.4f s" % peak_time)
+    else:
+        lines.append("- auto-selected representative: UAV%d at t=%.4f s"
+                     % (args.uav, peak_time))
+
+    lines.append("\n## Dominant edge / axis\n")
+    lines.append("- dominant edge: %s" % detail.get("dominant_edge", "unknown"))
+    lines.append("- dominant axis: %s" % detail.get("dominant_axis", "unknown"))
+    if dominant_sender is not None:
+        contrib = {}
+        for r in [x for x in edge_rows
+                  if x["_receiver"] == args.uav
+                  and abs(x["_mission_time"] - peak_time) <= 1.0e-3]:
+            contrib[r["_sender"]] = abs(number(r, "weighted_edge_error_x")) + \
+                abs(number(r, "weighted_edge_error_y")) + \
+                abs(number(r, "weighted_edge_error_z"))
+        if contrib:
+            ordered_contrib = sorted(contrib.items(), key=lambda kv: kv[1],
+                                     reverse=True)
+            lines.append("- edge contribution (|weighted error|): %s"
+                         % ", ".join("%d->%d=%.4f" % (s, args.uav, v)
+                                     for s, v in ordered_contrib))
+
+    lines.append("\n## First anomaly (tick-ordered)\n")
+    fa = representative.get("first_anomaly") or {}
+    if fa.get("first_time") is not None:
+        lines.append("- first anomaly: %s (%s) at %.4f s"
+                     % (SIGNAL_ZH.get(fa["first_signal"], fa["first_signal"]),
+                        fa["first_layer"], fa["first_time"]))
+        lines.append("- tick-ordered (time, layer, signal):")
+        for t, layer, signal in fa["ordered"]:
+            lines.append("    - %.4f s  %s  %s"
+                         % (t, layer, SIGNAL_ZH.get(signal, signal)))
+    else:
+        lines.append("- first anomaly: none detected in [t-0.20, t+0.10] s")
+
+    lines.append("\n## Oscillatory context\n")
+    osc = oscillation_note(series, args.uav, peak_time, half_width=2.0)
+    if osc and osc["oscillatory"]:
+        lines.append("- residual is a persistent limit-cycle oscillation, NOT an "
+                     "isolated spike: %d peaks in +-2 s, norm range %.4f..%.4f m, "
+                     "median peak period %.3f s (%.1f Hz)"
+                     % (osc["peak_count"], osc["min"], osc["max"],
+                        osc["period_s"], 1.0 / osc["period_s"] if osc["period_s"] else float("nan")))
+    elif osc:
+        lines.append("- residual looks like an isolated excursion: %d peak(s), "
+                     "norm range %.4f..%.4f m" % (osc["peak_count"], osc["min"], osc["max"]))
+    else:
+        lines.append("- residual oscillation: not enough samples to assess")
+
+    lines.append("\n## Q&A\n")
+    lines.append("- Q1 run strictly nominal (DoS/Fault/LSTM off): %s"
+                 % ("yes" if valid else "no"))
+    lines.append("- Q2 historical R9 ~30.24 s local spike in this run: %s s"
+                 % ("%.4f" % local_peak_time
+                    if local_peak_time else ("%.4f (auto)" % peak_time)))
+    lines.append("- Q3 dominant edge: %s" % detail.get("dominant_edge", "unknown"))
+    lines.append("- Q4 dominant axis: %s" % detail.get("dominant_axis", "unknown"))
+    lines.append("- Q5 first anomalous layer: %s" % fa.get("first_layer", "none"))
+    lines.append("- Q6 tick-ordered (not tag-priority): yes")
+    lines.append("- Q7 source stamp delta: %.3f ms"
+                 % detail.get("max_source_stamp_delta_ms", float("nan")))
+    lines.append("- Q8 source gap class: %s"
+                 % _source_gap_class(detail.get("max_source_stamp_delta_ms", float("nan"))))
+    lines.append("- Q9 predictor active: %s"
+                 % _tstr(detail.get("predictor_active")))
+    lines.append("- Q10 alignment clamp transition: %s"
+                 % _tstr(detail.get("alignment_clamp_transition")))
+    lines.append("- Q11 edge weight change: %s"
+                 % _tstr(detail.get("dominant_edge_weight_change")))
+    lines.append("- Q12 raw jump explained by velocity: see motion residual "
+                 "(max %.6f m)" % detail.get("relative_motion_residual_max", float("nan")))
+    lines.append("- Q13 control/atomic/reference ordering: control and atomic "
+                 "are plotted; reference requires paper offline output "
+                 "(present=%s)." % bool(formation_timing_path))
+    lines.append("- Q14 supports R10 'neighbor raw first' or overturns: %s"
+                 % ((SIGNAL_ZH.get(fa.get("first_signal"), "n/a")
+                     if fa.get("first_signal") else "n/a")
+                    if valid else "n/a (invalid run)"))
+
+    lines.append("\n## Final classification\n")
+    if valid:
+        lines.append(classification)
+        if ordering:
+            lines.append("- ordering (primary/secondary/tertiary): %s"
+                         % " / ".join("%s(%s)" % (SIGNAL_ZH.get(s, s), l)
+                                      for l, s, _t in ordering[:3]))
+        lines.append("\n> " + _final_one_liner(representative, valid))
+    else:
+        lines.append("> Final classification suppressed: run is not strictly "
+                     "nominal. No nominal root cause is asserted.\n")
+        lines.append("\n> INVALID RUN FOR R10.1 NOMINAL FORENSIC")
+    lines.append("")
+    lines.append("> R10 prior result (DoS combined run): provenance diagnostics "
+                 "were validated against known DoS recovery transitions; "
+                 "those results are NOT valid as nominal residual root-cause "
+                 "evidence.")
 
     with open(os.path.join(out_dir, "REPORT.md"), "w", encoding="utf-8") as stream:
-        stream.write("\n".join(report_lines) + "\n")
+        stream.write("\n".join(lines) + "\n")
 
-    print("Wrote R10 provenance outputs to %s" % out_dir)
+    print("Wrote R10.1 provenance outputs to %s" % out_dir)
+    print("- run validity: %s" % ("VALID (nominal)" if valid else "INVALID"))
     print("- top_spike_provenance.csv (%d events)" % len(events))
-    print("- %s" % forensic_name)
-    print("- REPORT.md (root cause: %s)" % final_root_cause(events))
+    print("- %s" % nominal_forensic)
+    print("- edge_*to%d_forensic.csv (%d edges)"
+          % (args.uav, len(incoming_senders)))
+    print("- REPORT.md (classification: %s)"
+          % (classification if valid else "SUPPRESSED (invalid run)"))
+    if not valid:
+        print("- INVALID RUN FOR R10.1 NOMINAL FORENSIC")
 
 
 if __name__ == "__main__":

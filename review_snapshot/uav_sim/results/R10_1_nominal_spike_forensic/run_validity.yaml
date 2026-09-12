@@ -1,0 +1,6 @@
+scenario: nominal
+dos_enabled: false
+faults_enabled: false
+lstm_enabled: false
+manifest_path: /home/lu/uav_sim_results/R10_1_nominal_A/manifest.yaml
+valid: true
