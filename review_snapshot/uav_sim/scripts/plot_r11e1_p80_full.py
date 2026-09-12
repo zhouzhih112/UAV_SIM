@@ -32,6 +32,7 @@ def write_csv(path, columns, rows):
 def main(args):
     out_dir = os.path.abspath(args.out_dir)
     os.makedirs(out_dir, exist_ok=True)
+    tag = args.label.lower()
     speed_summary = []
 
     fig, axes = plt.subplots(2, 2, figsize=(15, 8), sharex=True, sharey=True)
@@ -54,10 +55,10 @@ def main(args):
     axes[0, 0].legend(fontsize=8, loc="best")
     for ax in axes[:, 0]: ax.set_ylabel("speed [m/s]")
     for ax in axes[-1, :]: ax.set_xlabel("formal experiment time [s]")
-    fig.suptitle("Complete 80 Hz nominal run — speed tracking (90 s)")
+    fig.suptitle("Complete %s nominal run — speed tracking (90 s)" % args.label.upper())
     fig.text(.5, .01, "Vd is not logged in this run because heavy R9/R10 diagnostics were OFF; this figure uses the original Excel Vref and PX4/Gazebo Vactual.", ha="center", fontsize=9)
     fig.tight_layout(rect=(0, .04, 1, .95))
-    fig.savefig(os.path.join(out_dir, "speed_tracking_p80_90s.png"), dpi=170)
+    fig.savefig(os.path.join(out_dir, "speed_tracking_%s_90s.png" % tag), dpi=170)
     plt.close(fig)
 
     form_summary = []
@@ -78,14 +79,14 @@ def main(args):
     axes[0, 0].legend(fontsize=8, loc="best")
     for ax in axes[:, 0]: ax.set_ylabel("formation error [m]")
     for ax in axes[-1, :]: ax.set_xlabel("formal experiment time [s]")
-    fig.suptitle("Complete 80 Hz nominal run — formation error (90 s)")
+    fig.suptitle("Complete %s nominal run — formation error (90 s)" % args.label.upper())
     fig.tight_layout(rect=(0, 0, 1, .95))
-    fig.savefig(os.path.join(out_dir, "formation_error_p80_90s.png"), dpi=170)
+    fig.savefig(os.path.join(out_dir, "formation_error_%s_90s.png" % tag), dpi=170)
     plt.close(fig)
 
-    write_csv(os.path.join(out_dir, "speed_metrics_p80_90s.csv"),
+    write_csv(os.path.join(out_dir, "speed_metrics_%s_90s.csv" % tag),
               ["uav_id", "speed_rmse_mps", "speed_mae_mps", "speed_max_abs_error_mps", "actual_speed_min_mps", "actual_speed_max_mps"], speed_summary)
-    write_csv(os.path.join(out_dir, "formation_metrics_p80_90s.csv"),
+    write_csv(os.path.join(out_dir, "formation_metrics_%s_90s.csv" % tag),
               ["uav_id", "control_rmse_m", "control_max_abs_m", "atomic_rmse_m", "atomic_max_abs_m"], form_summary)
 
 
@@ -93,4 +94,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-dir", required=True)
     parser.add_argument("--out-dir", required=True)
+    parser.add_argument("--label", default="p80")
     main(parser.parse_args())
