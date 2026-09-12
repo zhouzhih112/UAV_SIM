@@ -1,0 +1,304 @@
+{
+  "manifest_success": true,
+  "approach_abort": false,
+  "formal_written_samples": [
+    4500,
+    4500,
+    4500,
+    4500
+  ],
+  "formation_comparison": {
+    "R7": {
+      "UAV1": {
+        "rmse_8_90_m": 0.09603268602323095,
+        "rmse_30_40_m": 0.2170390855760973,
+        "peak_30_40_m": 0.3248697421517919,
+        "first_difference_rms_m": 0.039497639101732214
+      },
+      "UAV2": {
+        "rmse_8_90_m": 0.1012006952623042,
+        "rmse_30_40_m": 0.18968315191653287,
+        "peak_30_40_m": 0.2829337021393789,
+        "first_difference_rms_m": 0.05701945098507077
+      },
+      "UAV3": {
+        "rmse_8_90_m": 0.10310285612631875,
+        "rmse_30_40_m": 0.22950185029384226,
+        "peak_30_40_m": 0.3355870775674335,
+        "first_difference_rms_m": 0.05330969987539109
+      },
+      "UAV4": {
+        "rmse_8_90_m": 0.08176303337888094,
+        "rmse_30_40_m": 0.17466564943182036,
+        "peak_30_40_m": 0.2637476462860667,
+        "first_difference_rms_m": 0.03230847387689963
+      }
+    },
+    "R8": {
+      "UAV1": {
+        "rmse_8_90_m": 0.04910053356021063,
+        "rmse_30_40_m": 0.04668985775756754,
+        "peak_30_40_m": 0.15344971126201826,
+        "first_difference_rms_m": 0.032289023186239926
+      },
+      "UAV2": {
+        "rmse_8_90_m": 0.07860705252933041,
+        "rmse_30_40_m": 0.10272087971502408,
+        "peak_30_40_m": 0.1463201552215401,
+        "first_difference_rms_m": 0.04214462481650461
+      },
+      "UAV3": {
+        "rmse_8_90_m": 0.07026532020813829,
+        "rmse_30_40_m": 0.12481966440440102,
+        "peak_30_40_m": 0.2232288864927981,
+        "first_difference_rms_m": 0.03323036925735255
+      },
+      "UAV4": {
+        "rmse_8_90_m": 0.06212970491355025,
+        "rmse_30_40_m": 0.07213321374779735,
+        "peak_30_40_m": 0.16289888993677754,
+        "first_difference_rms_m": 0.035397191067479586
+      }
+    }
+  },
+  "group_mean_rmse_improvement_percent": 31.928001151909935,
+  "group_peak_30_40_improvement_percent": 33.481083922862894,
+  "group_first_difference_roughness_improvement_percent": 21.453316995239735,
+  "fake_feedback_error_rmse_m": 0.02866641914792948,
+  "fake_feedback_vector_rmse_m": 0.04056775791632753,
+  "formation_r8_diagnostics": {
+    "UAV1": {
+      "8_90": {
+        "formation_error_control_rmse_m": 0.0489519168243984,
+        "formation_error_atomic_rmse_m": 0.0490904951532959,
+        "formation_error_reference_rmse_m": 0.04910053356021063,
+        "fake_feedback_vector_rmse_m": 0.035422994971416044
+      },
+      "30_40": {
+        "formation_error_control_rmse_m": 0.04152300962396625,
+        "formation_error_atomic_rmse_m": 0.04668985775756753,
+        "formation_error_reference_rmse_m": 0.04668985775756754,
+        "fake_feedback_vector_rmse_m": 0.04657151048687753
+      }
+    },
+    "UAV2": {
+      "8_90": {
+        "formation_error_control_rmse_m": 0.07691187523854251,
+        "formation_error_atomic_rmse_m": 0.07860245974855437,
+        "formation_error_reference_rmse_m": 0.07860705252933041,
+        "fake_feedback_vector_rmse_m": 0.04042849604997408
+      },
+      "30_40": {
+        "formation_error_control_rmse_m": 0.07637169556133946,
+        "formation_error_atomic_rmse_m": 0.10272087971502404,
+        "formation_error_reference_rmse_m": 0.10272087971502408,
+        "fake_feedback_vector_rmse_m": 0.04242713494013994
+      }
+    },
+    "UAV3": {
+      "8_90": {
+        "formation_error_control_rmse_m": 0.04817076523560792,
+        "formation_error_atomic_rmse_m": 0.07026516288121486,
+        "formation_error_reference_rmse_m": 0.07026532020813829,
+        "fake_feedback_vector_rmse_m": 0.053456741131158114
+      },
+      "30_40": {
+        "formation_error_control_rmse_m": 0.0711342916251018,
+        "formation_error_atomic_rmse_m": 0.12481966440440097,
+        "formation_error_reference_rmse_m": 0.12481966440440102,
+        "fake_feedback_vector_rmse_m": 0.06416106202474835
+      }
+    },
+    "UAV4": {
+      "8_90": {
+        "formation_error_control_rmse_m": 0.0686690973147031,
+        "formation_error_atomic_rmse_m": 0.062117676627275735,
+        "formation_error_reference_rmse_m": 0.06212970491355025,
+        "fake_feedback_vector_rmse_m": 0.02891534007165802
+      },
+      "30_40": {
+        "formation_error_control_rmse_m": 0.07464863223710552,
+        "formation_error_atomic_rmse_m": 0.07213321374779737,
+        "formation_error_reference_rmse_m": 0.07213321374779735,
+        "fake_feedback_vector_rmse_m": 0.03395951410591849
+      }
+    }
+  },
+  "self_state_age_ms": {
+    "count": 16380,
+    "mean": 11.46666666666672,
+    "p95": 20.000000000010232,
+    "p99": 24.00000000000091,
+    "max": 24.00000000000091
+  },
+  "self_state_age_by_uav_ms": {
+    "UAV1": {
+      "count": 4095,
+      "mean": 9.340170940170816,
+      "p95": 20.000000000010232,
+      "p99": 20.000000000010232,
+      "max": 24.00000000000091
+    },
+    "UAV2": {
+      "count": 4095,
+      "mean": 16.262759462759437,
+      "p95": 24.00000000000091,
+      "p99": 24.00000000000091,
+      "max": 24.00000000000091
+    },
+    "UAV3": {
+      "count": 4095,
+      "mean": 10.830769230769736,
+      "p95": 15.999999999991132,
+      "p99": 16.000000000019554,
+      "max": 23.999999999972488
+    },
+    "UAV4": {
+      "count": 4095,
+      "mean": 9.432967032966891,
+      "p95": 20.000000000010232,
+      "p99": 20.000000000010232,
+      "max": 24.00000000000091
+    }
+  },
+  "neighbor_measurement_age_ms": {
+    "count": 25613,
+    "mean": 24.47241635107189,
+    "p95": 32.00000000001069,
+    "p99": 36.000000000001364,
+    "max": 40.000000000020464
+  },
+  "neighbor_measurement_age_by_receiver_ms": {
+    "UAV1": {
+      "count": 7318,
+      "mean": 26.610549330418436,
+      "p95": 35.99999999997294,
+      "p99": 36.000000000001364,
+      "max": 40.000000000020464
+    },
+    "UAV2": {
+      "count": 7318,
+      "mean": 22.52691992347637,
+      "p95": 27.999999999991587,
+      "p99": 28.00000000002001,
+      "max": 32.00000000001069
+    },
+    "UAV3": {
+      "count": 3659,
+      "mean": 22.53511888494125,
+      "p95": 27.999999999991587,
+      "p99": 28.00000000002001,
+      "max": 32.00000000001069
+    },
+    "UAV4": {
+      "count": 7318,
+      "mean": 25.248428532386185,
+      "p95": 35.99999999997294,
+      "p99": 36.000000000001364,
+      "max": 40.000000000020464
+    }
+  },
+  "abs_self_neighbor_skew_ms": {
+    "count": 25613,
+    "mean": 13.211103736383997,
+    "p95": 28.00000000002001,
+    "p99": 28.00000000002001,
+    "max": 32.00000000001069
+  },
+  "reference_skew_ms": {
+    "count": 4095,
+    "mean": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+  },
+  "reference_relay_transport_delay_ms": {
+    "UAV2": {
+      "count": 4095,
+      "mean": 12.012698412698757,
+      "p95": 15.999999999991132,
+      "p99": 16.000000000019554,
+      "max": 20.000000000010232
+    },
+    "UAV3": {
+      "count": 4095,
+      "mean": 12.059584859585227,
+      "p95": 15.999999999991132,
+      "p99": 16.000000000019554,
+      "max": 20.000000000010232
+    }
+  },
+  "reference_same_group_fraction": 1.0,
+  "correlations": {
+    "30_40": {
+      "neighbor_measurement_age": {
+        "pearson": -0.0640823020260739,
+        "best_lag": {
+          "lag_samples": 5,
+          "correlation": -0.16347984100484075,
+          "lag_ms": 100.0
+        }
+      },
+      "self_neighbor_skew": {
+        "pearson": -0.0806240779937788,
+        "best_lag": {
+          "lag_samples": 5,
+          "correlation": -0.12026339502296954,
+          "lag_ms": 100.0
+        }
+      },
+      "neighbor_measurement_skew": {
+        "pearson": -0.08789942106050043,
+        "best_lag": {
+          "lag_samples": 0,
+          "correlation": -0.08789942106050043,
+          "lag_ms": 0.0
+        }
+      },
+      "reference_skew": {
+        "pearson": NaN,
+        "best_lag": {
+          "lag_samples": 0,
+          "correlation": NaN,
+          "lag_ms": 0.0
+        }
+      }
+    },
+    "8_90": {
+      "neighbor_measurement_age": {
+        "pearson": -0.04560562425042034,
+        "best_lag": {
+          "lag_samples": 2,
+          "correlation": -0.05783598207317517,
+          "lag_ms": 40.0
+        }
+      },
+      "self_neighbor_skew": {
+        "pearson": -0.14532627240892257,
+        "best_lag": {
+          "lag_samples": 4,
+          "correlation": -0.15767543644615717,
+          "lag_ms": 80.0
+        }
+      },
+      "neighbor_measurement_skew": {
+        "pearson": -0.009980105260246234,
+        "best_lag": {
+          "lag_samples": 1,
+          "correlation": 0.058639271671099606,
+          "lag_ms": 20.0
+        }
+      },
+      "reference_skew": {
+        "pearson": NaN,
+        "best_lag": {
+          "lag_samples": 0,
+          "correlation": NaN,
+          "lag_ms": 0.0
+        }
+      }
+    }
+  },
+  "conclusion": "A",
+  "conclusion_text": "端到端时间不一致是主要根因"
+}

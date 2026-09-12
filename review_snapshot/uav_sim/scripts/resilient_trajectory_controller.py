@@ -94,6 +94,36 @@ STATE_CHAIN_TIMING_COLUMNS = (
     "controller_exec_ms", "new_state", "control_updated",
     "skip_no_new_state", "queue_backlog_estimate",
 )
+NETWORK_TIMING_COLUMNS = (
+    "control_time", "experiment_time", "receiver_id", "sender_id",
+    "source_stamp", "source_sequence", "controller_receive_time",
+    "measurement_age_ms", "transport_age_ms", "cache_age_ms",
+    "new_neighbor_state", "raw_position_x", "raw_position_y",
+    "raw_position_z", "aligned_position_x", "aligned_position_y",
+    "aligned_position_z", "velocity_x", "velocity_y", "velocity_z",
+    "self_source_stamp", "self_neighbor_skew_ms",
+    "neighbor_measurement_skew_ms", "formation_error_control",
+    "formation_error_atomic", "fake_feedback_error",
+)
+REFERENCE_TIMING_COLUMNS = (
+    "control_time", "experiment_time",
+    "ref_source_stamp_uav1", "ref_source_stamp_uav2",
+    "ref_source_stamp_uav3", "ref_source_stamp_uav4",
+    "ref_sequence_uav1", "ref_sequence_uav2",
+    "ref_sequence_uav3", "ref_sequence_uav4",
+    "ref_age_ms_uav1", "ref_age_ms_uav2", "ref_age_ms_uav3",
+    "ref_age_ms_uav4", "ref_receive_age_ms_uav1",
+    "ref_receive_age_ms_uav2", "ref_receive_age_ms_uav3",
+    "ref_receive_age_ms_uav4", "reference_skew_ms",
+    "reference_sequence_delta", "same_reference_group", "control_updated",
+)
+FORMATION_TIMING_COLUMNS = (
+    "control_time", "experiment_time", "uav_id",
+    "formation_error_control", "formation_error_atomic",
+    "fake_feedback_error", "control_error_x", "control_error_y",
+    "control_error_z", "atomic_error_x", "atomic_error_y",
+    "atomic_error_z",
+)
 
 
 class AtomicStateSnapshot:
@@ -166,6 +196,7 @@ class ResilientTrajectoryController:
         self.reference_sequences = [-1] * len(UAV_NAMES)
         self.reference_source_timestamps = [None] * len(UAV_NAMES)
         self.reference_receive_timestamps = [None] * len(UAV_NAMES)
+        self.reference_pending_groups = {}
         self.leader_packet_gates = {
             index: LeaderPacketGate(timestamp_tolerance=1.0e-6)
             for index in LEADER_GATED_RECEIVERS
@@ -246,6 +277,9 @@ class ResilientTrajectoryController:
         self.controller_exec_samples = [[] for _ in UAV_NAMES]
         self.controller_total_exec_samples = []
         self.timing_rows = []
+        self.network_timing_rows = []
+        self.reference_timing_rows = []
+        self.formation_timing_rows = []
         self.timing_rows_lock = threading.Lock()
         raw_timing_output_dir = rospy.get_param("~timing_output_dir", "")
         self.timing_output_dir = (
@@ -261,6 +295,7 @@ class ResilientTrajectoryController:
         self.handoff_references = [None] * len(UAV_NAMES)
         self.handoff_poses = [None] * len(UAV_NAMES)
         self.network_states = {}
+        self.last_used_network_source_keys = {}
         self.network_world_offsets = {}
         self.last_bank_commands = [None] * len(UAV_NAMES)
         self.last_update_monotonic = [None] * len(UAV_NAMES)
@@ -1101,6 +1136,8 @@ class ResilientTrajectoryController:
                 # the current DoS-gated ROS topic.
                 self.network_states.clear()
                 self.network_world_offsets.clear()
+                self.last_used_network_source_keys.clear()
+                self.reference_pending_groups.clear()
                 for receiver in LEADER_GATED_RECEIVERS:
                     self.references[receiver] = None
                     self.reference_stamps[receiver] = None
@@ -1114,6 +1151,7 @@ class ResilientTrajectoryController:
         active = bool(message.data)
         with self.lock:
             if active and not self.experiment_active:
+                self.reference_pending_groups.clear()
                 self.dt_last_reference_speed = [None] * len(UAV_NAMES)
                 self.dt_last_reference_time = [None] * len(UAV_NAMES)
                 self.dt_reference_speed_derivative = [0.0] * len(UAV_NAMES)
@@ -1344,7 +1382,7 @@ class ResilientTrajectoryController:
         packet_epoch = PRETRACK_EPOCH
         packet_sequence = -1
         packet_source_timestamp = rospy.Time.now().to_sec()
-        if index in LEADER_GATED_RECEIVERS and len(values) == len(COLUMNS) + 3:
+        if len(values) == len(COLUMNS) + 3:
             packet_epoch = int(round(values[len(COLUMNS)]))
             packet_sequence = int(round(values[len(COLUMNS) + 1]))
             packet_source_timestamp = values[len(COLUMNS) + 2]
@@ -1371,25 +1409,74 @@ class ResilientTrajectoryController:
                         "UAV%d leader packet dropped: %s (epoch=%d seq=%d)",
                         index + 1, reason, packet_epoch, packet_sequence)
                     return
-            self.references[index] = row
-            self.reference_stamps[index] = received_at
-            self.reference_epochs[index] = packet_epoch
-            self.reference_sequences[index] = packet_sequence
-            self.reference_source_timestamps[index] = packet_source_timestamp
-            self.reference_receive_timestamps[index] = received_at
-            if index in LEADER_GATED_RECEIVERS:
-                self.leader_raw_rows[index] = copy.deepcopy(row)
-                self.leader_est_rows[index] = copy.deepcopy(row)
-            if self.replay_active and self.handoff_references[index] is None:
-                self.handoff_references[index] = copy.deepcopy(row)
-            if self.control_authority_active:
-                if self.experiment_active and self.reference_rebase_pending[index]:
-                    differentiator = self.reference_differentiators[index]
-                    differentiator.reset()
-                    self.reference_rebase_pending[index] = False
-                self.reference_kinematics[index] = (
-                    self.reference_differentiators[index].update(row)
-                )
+            packet = {
+                "row": row,
+                "epoch": packet_epoch,
+                "sequence": packet_sequence,
+                "source_timestamp": packet_source_timestamp,
+                "received_at": received_at,
+            }
+            # In the nominal formal run all links are healthy, so commit one
+            # four-UAV reference group atomically.  DoS scenarios deliberately
+            # keep their per-receiver stale/packet-loss semantics unchanged.
+            group_nominal = bool(
+                self.scenario_name == "nominal"
+                and packet_epoch == FORMAL_EPOCH
+                and packet_sequence >= 0
+            )
+            if group_nominal:
+                group = self.reference_pending_groups.setdefault(
+                    packet_sequence, {})
+                group[index] = packet
+                if len(group) == len(UAV_NAMES):
+                    source_stamps = [
+                        float(group[uav]["source_timestamp"])
+                        for uav in range(len(UAV_NAMES))
+                    ]
+                    if max(source_stamps) - min(source_stamps) > 1.0e-6:
+                        rospy.logwarn_throttle(
+                            1.0,
+                            "Reference group %d has inconsistent source stamps",
+                            packet_sequence,
+                        )
+                    for uav in range(len(UAV_NAMES)):
+                        self._commit_reference_locked(uav, group[uav])
+                    self.reference_pending_groups = {
+                        sequence: pending
+                        for sequence, pending in self.reference_pending_groups.items()
+                        if sequence > packet_sequence
+                    }
+                elif len(self.reference_pending_groups) > 8:
+                    oldest = sorted(self.reference_pending_groups)[:-8]
+                    for sequence in oldest:
+                        self.reference_pending_groups.pop(sequence, None)
+                return
+            self._commit_reference_locked(index, packet)
+
+    def _commit_reference_locked(self, index, packet):
+        """Commit one parsed reference packet; caller holds ``self.lock``."""
+        row = copy.deepcopy(packet["row"])
+        received_at = packet["received_at"]
+        self.references[index] = row
+        self.reference_stamps[index] = received_at
+        self.reference_epochs[index] = int(packet["epoch"])
+        self.reference_sequences[index] = int(packet["sequence"])
+        self.reference_source_timestamps[index] = float(
+            packet["source_timestamp"])
+        self.reference_receive_timestamps[index] = received_at
+        if index in LEADER_GATED_RECEIVERS:
+            self.leader_raw_rows[index] = copy.deepcopy(row)
+            self.leader_est_rows[index] = copy.deepcopy(row)
+        if self.replay_active and self.handoff_references[index] is None:
+            self.handoff_references[index] = copy.deepcopy(row)
+        if self.control_authority_active:
+            if self.experiment_active and self.reference_rebase_pending[index]:
+                differentiator = self.reference_differentiators[index]
+                differentiator.reset()
+                self.reference_rebase_pending[index] = False
+            self.reference_kinematics[index] = (
+                self.reference_differentiators[index].update(row)
+            )
 
     def _store_state_snapshot_locked(
             self, index, pose, velocity, source, receive_time):
@@ -1479,12 +1566,7 @@ class ResilientTrajectoryController:
         # child frame (normally base_link).  Rotate the latter through the
         # odometry quaternion so the controller keeps its original velocity
         # convention without splitting pose and velocity timestamps.
-        body = message.twist.twist.linear
-        quaternion = message.pose.pose.orientation
-        rotation = quaternion_matrix((
-            quaternion.x, quaternion.y, quaternion.z, quaternion.w
-        ))[:3, :3]
-        local_velocity = rotation.dot((body.x, body.y, body.z))
+        local_velocity = self._odom_local_velocity(message)
         velocity.twist.linear.x = float(local_velocity[0])
         velocity.twist.linear.y = float(local_velocity[1])
         velocity.twist.linear.z = float(local_velocity[2])
@@ -1613,6 +1695,17 @@ class ResilientTrajectoryController:
         linear = message.twist.linear
         return linear.x, linear.y, linear.z
 
+    @staticmethod
+    def _odom_local_velocity(message):
+        """Rotate an Odometry child-frame twist into its local/world frame."""
+        body = message.twist.twist.linear
+        quaternion = message.pose.pose.orientation
+        rotation = quaternion_matrix((
+            quaternion.x, quaternion.y, quaternion.z, quaternion.w
+        ))[:3, :3]
+        local = rotation.dot((body.x, body.y, body.z))
+        return float(local[0]), float(local[1]), float(local[2])
+
     def _calibrate_offsets(self, references, poses):
         with self.lock:
             offsets = list(self.world_offsets)
@@ -1691,25 +1784,43 @@ class ResilientTrajectoryController:
         references,
         offsets,
         network_states,
+        self_source_stamp,
     ):
         samples = []
+        diagnostics = []
+        now_seconds = now.to_sec()
         for sender in range(len(UAV_NAMES)):
             if sender == receiver:
                 continue
             cached = network_states.get((sender, receiver))
             if cached is None or references[sender] is None:
                 continue
-            message, arrival_time = cached
-            age = max(0.0, (now - arrival_time).to_sec())
-            local_position = (
+            message, controller_receive_time = cached
+            source_stamp = message.header.stamp.to_sec()
+            sample_time = (
+                source_stamp if source_stamp > 0.0
+                else controller_receive_time.to_sec()
+            )
+            measurement_age = max(0.0, now_seconds - sample_time)
+            transport_age = max(
+                0.0, controller_receive_time.to_sec() - sample_time)
+            cache_age = max(
+                0.0, now_seconds - controller_receive_time.to_sec())
+            raw_local_position = (
                 message.pose.pose.position.x,
                 message.pose.pose.position.y,
                 message.pose.pose.position.z,
             )
-            velocity = (
-                message.twist.twist.linear.x,
-                message.twist.twist.linear.y,
-                message.twist.twist.linear.z,
+            # Relay messages preserve the original MAVROS Odometry.  Its
+            # twist is in child/body coordinates, so rotate it before using
+            # it with local/world-frame position.
+            local_velocity = self._odom_local_velocity(message)
+            aligned_local_position = causal_align_position(
+                raw_local_position,
+                local_velocity,
+                sample_time,
+                now_seconds,
+                self.state_alignment_max_age,
             )
             sender_offset = offsets[sender]
             if sender_offset is None:
@@ -1717,7 +1828,7 @@ class ResilientTrajectoryController:
                     sender_offset = self.network_world_offsets.get(sender)
                     if sender_offset is None:
                         sender_offset = mission_frame_offset(
-                            local_position,
+                            aligned_local_position,
                             self._reference_position(references[sender]),
                         )
                         self.network_world_offsets[sender] = sender_offset
@@ -1729,13 +1840,14 @@ class ResilientTrajectoryController:
                         )
             world_position = tuple(
                 value + correction
-                for value, correction in zip(local_position, sender_offset)
+                for value, correction in zip(
+                    aligned_local_position, sender_offset)
             )
-            stale_age = max(0.0, age - self.link_timeout)
+            stale_age = max(0.0, measurement_age - self.link_timeout)
             use_predictor = mode == MODE_RESILIENT
             estimated_position = predict_position(
                 world_position,
-                velocity,
+                local_velocity,
                 stale_age,
                 use_predictor=use_predictor,
                 prediction_limit=self.prediction_limit,
@@ -1752,7 +1864,62 @@ class ResilientTrajectoryController:
                     weight,
                 )
             )
-        return samples
+            source_key = (int(message.header.seq), source_stamp)
+            link = (sender, receiver)
+            new_neighbor_state = (
+                source_key != self.last_used_network_source_keys.get(link)
+            )
+            self.last_used_network_source_keys[link] = source_key
+            diagnostics.append({
+                "receiver": receiver,
+                "sender": sender,
+                "source_stamp": source_stamp,
+                "source_sequence": int(message.header.seq),
+                "controller_receive_time": controller_receive_time.to_sec(),
+                "measurement_age_ms": 1000.0 * measurement_age,
+                "transport_age_ms": 1000.0 * transport_age,
+                "cache_age_ms": 1000.0 * cache_age,
+                "new_neighbor_state": new_neighbor_state,
+                "raw_position": raw_local_position,
+                "aligned_position": aligned_local_position,
+                "velocity": local_velocity,
+                "self_source_stamp": self_source_stamp,
+                "self_neighbor_skew_ms": (
+                    1000.0 * (sample_time - self_source_stamp)
+                    if self_source_stamp is not None else float("nan")
+                ),
+            })
+        valid_stamps = [
+            item["source_stamp"] for item in diagnostics
+            if item["source_stamp"] > 0.0
+        ]
+        neighbor_skew_ms = (
+            1000.0 * (max(valid_stamps) - min(valid_stamps))
+            if valid_stamps else float("nan")
+        )
+        for item in diagnostics:
+            item["neighbor_measurement_skew_ms"] = neighbor_skew_ms
+        return samples, diagnostics
+
+    @staticmethod
+    def _formation_error_vector(reference_position, actual_position, neighbors):
+        total_weight = 0.0
+        residual = [0.0, 0.0, 0.0]
+        for neighbor_actual, neighbor_reference, weight in neighbors:
+            weight = max(0.0, float(weight))
+            if weight <= 0.0:
+                continue
+            for axis in range(3):
+                residual[axis] += weight * (
+                    (float(actual_position[axis])
+                     - float(neighbor_actual[axis]))
+                    - (float(reference_position[axis])
+                       - float(neighbor_reference[axis]))
+                )
+            total_weight += weight
+        if total_weight <= 0.0:
+            return 0.0, 0.0, 0.0
+        return tuple(value / total_weight for value in residual)
 
     def _actual_angles(self, pose, velocity):
         quaternion = pose.pose.orientation
@@ -3020,6 +3187,84 @@ class ResilientTrajectoryController:
             if len(self.timing_rows) > 50000:
                 del self.timing_rows[:-50000]
 
+    def _append_reference_timing_row(
+            self, now, sim_time, source_timestamps, sequences,
+            receive_timestamps, control_updated):
+        now_seconds = now.to_sec()
+        sources = [
+            float(value) if value is not None else float("nan")
+            for value in source_timestamps
+        ]
+        ages = [
+            1000.0 * max(0.0, now_seconds - value)
+            if math.isfinite(value) else float("nan")
+            for value in sources
+        ]
+        receive_ages = [
+            1000.0 * max(0.0, now_seconds - value.to_sec())
+            if value is not None else float("nan")
+            for value in receive_timestamps
+        ]
+        finite_sources = [value for value in sources if math.isfinite(value)]
+        source_skew_ms = (
+            1000.0 * (max(finite_sources) - min(finite_sources))
+            if finite_sources else float("nan")
+        )
+        valid_sequences = [int(value) for value in sequences if value >= 0]
+        sequence_delta = (
+            max(valid_sequences) - min(valid_sequences)
+            if valid_sequences else -1
+        )
+        same_group = bool(
+            len(valid_sequences) == len(UAV_NAMES)
+            and sequence_delta == 0
+            and len(finite_sources) == len(UAV_NAMES)
+            and source_skew_ms <= 1.0e-3
+        )
+        row = ([now_seconds, float(sim_time)] + sources
+               + [int(value) for value in sequences] + ages + receive_ages
+               + [source_skew_ms, sequence_delta, 1 if same_group else 0,
+                  1 if control_updated else 0])
+        with self.timing_rows_lock:
+            self.reference_timing_rows.append(row)
+            if len(self.reference_timing_rows) > 15000:
+                del self.reference_timing_rows[:-15000]
+
+    def _append_formation_timing_row(
+            self, now, sim_time, uav_index, control_error, atomic_error,
+            control_vector, atomic_vector):
+        row = [
+            now.to_sec(), float(sim_time), uav_index + 1,
+            float(control_error), float(atomic_error),
+            float(control_error - atomic_error),
+        ] + list(control_vector) + list(atomic_vector)
+        with self.timing_rows_lock:
+            self.formation_timing_rows.append(row)
+            if len(self.formation_timing_rows) > 50000:
+                del self.formation_timing_rows[:-50000]
+
+    def _append_network_timing_rows(
+            self, now, sim_time, diagnostics, control_error, atomic_error):
+        rows = []
+        for item in diagnostics:
+            rows.append([
+                now.to_sec(), float(sim_time), item["receiver"] + 1,
+                item["sender"] + 1, item["source_stamp"],
+                item["source_sequence"], item["controller_receive_time"],
+                item["measurement_age_ms"], item["transport_age_ms"],
+                item["cache_age_ms"],
+                1 if item["new_neighbor_state"] else 0,
+            ] + list(item["raw_position"])
+              + list(item["aligned_position"])
+              + list(item["velocity"])
+              + [item["self_source_stamp"], item["self_neighbor_skew_ms"],
+                 item["neighbor_measurement_skew_ms"], float(control_error),
+                 float(atomic_error), float(control_error - atomic_error)])
+        with self.timing_rows_lock:
+            self.network_timing_rows.extend(rows)
+            if len(self.network_timing_rows) > 100000:
+                del self.network_timing_rows[:-100000]
+
     def _write_timing_csv(self):
         """Flush the diagnostic timing buffer once, after ROS callbacks stop."""
         if not self.timing_output_dir:
@@ -3030,10 +3275,27 @@ class ResilientTrajectoryController:
                                 "timing_diagnostics.csv")
             with self.timing_rows_lock:
                 rows = list(self.timing_rows)
+                network_rows = list(self.network_timing_rows)
+                reference_rows = list(self.reference_timing_rows)
+                formation_rows = list(self.formation_timing_rows)
             with open(path, "w", newline="", encoding="utf-8") as stream:
                 writer = csv.writer(stream)
                 writer.writerow(STATE_CHAIN_TIMING_COLUMNS)
                 writer.writerows(rows)
+            for filename, columns, diagnostic_rows in (
+                    ("network_timing_diagnostics.csv",
+                     NETWORK_TIMING_COLUMNS, network_rows),
+                    ("reference_timing_diagnostics.csv",
+                     REFERENCE_TIMING_COLUMNS, reference_rows),
+                    ("formation_timing_diagnostics.csv",
+                     FORMATION_TIMING_COLUMNS, formation_rows)):
+                diagnostic_path = os.path.join(
+                    self.timing_output_dir, filename)
+                with open(diagnostic_path, "w", newline="",
+                          encoding="utf-8") as stream:
+                    writer = csv.writer(stream)
+                    writer.writerow(columns)
+                    writer.writerows(diagnostic_rows)
             rospy.loginfo("State-chain timing CSV written: %s (%d rows)",
                           path, len(rows))
         except Exception as error:  # pragma: no cover - shutdown diagnostics
@@ -3065,6 +3327,9 @@ class ResilientTrajectoryController:
             reference_epochs = list(self.reference_epochs)
             reference_source_timestamps = list(
                 self.reference_source_timestamps)
+            reference_sequences = list(self.reference_sequences)
+            reference_receive_timestamps = list(
+                self.reference_receive_timestamps)
             formal_row0_kinematics = copy.deepcopy(
                 self.formal_row0_kinematics)
             experiment_start_ros_time = self.experiment_start_ros_time
@@ -3105,6 +3370,9 @@ class ResilientTrajectoryController:
             for index in self.controlled_uav_ids
         )
         if not has_new_complete_snapshot:
+            self._append_reference_timing_row(
+                now, sim_time, reference_source_timestamps,
+                reference_sequences, reference_receive_timestamps, False)
             with self.state_lock:
                 for index in self.controlled_uav_ids:
                     if (not have_complete_snapshot
@@ -3118,6 +3386,10 @@ class ResilientTrajectoryController:
                 now, snapshots, new_flags, control_updated=False)
             self._hold_last_commands(now)
             return
+
+        self._append_reference_timing_row(
+            now, sim_time, reference_source_timestamps,
+            reference_sequences, reference_receive_timestamps, True)
 
         with self.state_lock:
             self.last_used_snapshot_sequences = list(snapshot_sequences)
@@ -3240,13 +3512,14 @@ class ResilientTrajectoryController:
 
         for receiver in self.controlled_uav_ids:
             uav_started = time.perf_counter()
-            neighbors = self._neighbor_samples(
+            neighbors, neighbor_diagnostics = self._neighbor_samples(
                 receiver,
                 now,
                 mode,
                 guidance_references,
                 offsets,
                 network_states,
+                state_snapshot_stamps[receiver].to_sec(),
             )
             if len(self.controlled_uav_ids) == len(UAV_NAMES):
                 metric_neighbors = [
@@ -3265,6 +3538,22 @@ class ResilientTrajectoryController:
                     (position, reference, 1.0)
                     for position, reference, _weight in neighbors
                 ]
+            reference_position = self._reference_position(
+                guidance_references[receiver])
+            control_error_vector = self._formation_error_vector(
+                reference_position, actual_positions[receiver], neighbors)
+            atomic_error_vector = self._formation_error_vector(
+                reference_position, actual_positions[receiver], metric_neighbors)
+            control_error = math.sqrt(sum(
+                value * value for value in control_error_vector))
+            atomic_error = math.sqrt(sum(
+                value * value for value in atomic_error_vector))
+            self._append_formation_timing_row(
+                now, sim_time, receiver, control_error, atomic_error,
+                control_error_vector, atomic_error_vector)
+            self._append_network_timing_rows(
+                now, sim_time, neighbor_diagnostics,
+                control_error, atomic_error)
             self._command_aircraft(
                 receiver,
                 now,

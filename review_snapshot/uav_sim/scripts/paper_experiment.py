@@ -1358,14 +1358,18 @@ class PaperExperiment:
                         self.formal_reference_sample_counts[index] += 1
 
     def _state_packet(self, row, index, epoch, source_timestamp):
-        """Serialize a state row plus causal metadata for leader-gated refs."""
+        """Serialize one reference row with a common-sample identity.
+
+        Metadata is attached to all four UAV references.  UAV2/UAV3 still
+        traverse the leader-link gate, but downstream code can now determine
+        whether all four cached rows came from the same publish group.
+        """
         values = [float(row[column]) for column in COLUMNS]
-        if index in self.leader_indices:
-            with self.lock:
-                self.leader_packet_sequences[index] += 1
-                sequence = self.leader_packet_sequences[index]
-            values.extend((float(epoch), float(sequence),
-                           float(source_timestamp)))
+        with self.lock:
+            self.leader_packet_sequences[index] += 1
+            sequence = self.leader_packet_sequences[index]
+        values.extend((float(epoch), float(sequence),
+                       float(source_timestamp)))
         return Float64MultiArray(data=values)
 
     def _publish_transition_reference(self):

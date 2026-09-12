@@ -34,7 +34,8 @@
   <arg name="detector_mode" default="off" />
   <arg name="a0_detector_params_path"
        default="/home/lu/uav_sim_results/PHASE_3_16C2_OFFLINE_20260911/SELECTED_DETECTOR_PARAMETERS.yaml" />
-  <!-- Phase-2 HIL is optional; pure software remains the default. -->
+  <!-- Phase-2 HIL: UAV1 controller runs on 192.168.1.101 while UAV2-UAV4
+       remain local. Pure software remains the default. -->
   <arg name="hil_mode" default="false" />
   <arg name="hil_uav_ids" default="0" />
   <arg name="seed" default="1" />
@@ -146,6 +147,7 @@
         name="dos_link_emulator" output="screen" required="true">
     <param name="update_rate" value="$(arg update_rate)" />
     <param name="state_alignment_max_age" value="0.05" />
+    <param name="timing_output_dir" value="$(arg timing_output_dir)" />
   </node>
 
   <node if="$(arg hil_mode)" pkg="uav_sim" type="hil_host_bridge.py"

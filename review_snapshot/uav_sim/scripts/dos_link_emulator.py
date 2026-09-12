@@ -2,25 +2,39 @@
 """Gate directed inter-aircraft state links according to the Excel DoS matrix."""
 
 import copy
+import csv
+import os
 import threading
 
 import rospy
-from geometry_msgs.msg import PoseStamped, TwistStamped
 from nav_msgs.msg import Odometry
 from std_msgs.msg import Bool, Float64MultiArray
 
 from uav_sim.excel_workbook import UAV_NAMES
-from uav_sim.trajectory import causal_align_position
 
 LEADER_RECEIVERS = (1, 2)  # zero-based UAV2 and UAV3
+RELAY_TIMING_COLUMNS = (
+    "relay_publish_time", "sender_id", "receiver_id", "source_stamp",
+    "source_sequence", "relay_receive_time", "relay_cache_age_ms",
+    "new_source_state", "frame_id", "child_frame_id",
+)
 
 
 class DosLinkEmulator:
     def __init__(self):
         self.lock = threading.Lock()
         self.replay_active = False
-        self.poses = [None] * len(UAV_NAMES)
-        self.velocities = [None] * len(UAV_NAMES)
+        # One MAVROS Odometry callback is the indivisible network state.  In
+        # particular, pose and twist always retain the same measurement stamp.
+        self.odometry = [None] * len(UAV_NAMES)
+        self.odometry_receive_times = [None] * len(UAV_NAMES)
+        self.last_published_source_keys = {}
+        self.relay_timing_rows = []
+        raw_timing_output_dir = rospy.get_param("~timing_output_dir", "")
+        self.timing_output_dir = (
+            os.path.abspath(os.path.expanduser(str(raw_timing_output_dir)))
+            if raw_timing_output_dir else ""
+        )
         self.links = [
             [sender != receiver for receiver in range(len(UAV_NAMES))]
             for sender in range(len(UAV_NAMES))
@@ -48,20 +62,12 @@ class DosLinkEmulator:
         )
 
         for sender in range(len(UAV_NAMES)):
-            namespace = "/plane_%d/mavros/local_position" % sender
             rospy.Subscriber(
-                namespace + "/pose",
-                PoseStamped,
-                self._pose_callback,
+                "/plane_%d/mavros/local_position/odom" % sender,
+                Odometry,
+                self._odometry_callback,
                 callback_args=sender,
-                queue_size=20,
-            )
-            rospy.Subscriber(
-                namespace + "/velocity_local",
-                TwistStamped,
-                self._velocity_callback,
-                callback_args=sender,
-                queue_size=20,
+                queue_size=1,
             )
             for receiver in range(len(UAV_NAMES)):
                 if sender == receiver:
@@ -116,8 +122,9 @@ class DosLinkEmulator:
         self.timer = rospy.Timer(
             rospy.Duration(1.0 / update_rate), self._publish_links
         )
+        rospy.on_shutdown(self._write_timing_csv)
         rospy.loginfo(
-            "DoS link emulator ready for %d directed aircraft nodes at %.1f Hz",
+            "DoS link emulator ready for %d directed atomic-odom nodes at %.1f Hz",
             len(UAV_NAMES),
             update_rate,
         )
@@ -126,13 +133,11 @@ class DosLinkEmulator:
         with self.lock:
             self.replay_active = bool(message.data)
 
-    def _pose_callback(self, message, sender):
+    def _odometry_callback(self, message, sender):
+        received_at = rospy.Time.now()
         with self.lock:
-            self.poses[sender] = copy.deepcopy(message)
-
-    def _velocity_callback(self, message, sender):
-        with self.lock:
-            self.velocities[sender] = copy.deepcopy(message)
+            self.odometry[sender] = copy.deepcopy(message)
+            self.odometry_receive_times[sender] = received_at
 
     def _leader_reference_callback(self, message, receiver):
         with self.lock:
@@ -175,14 +180,14 @@ class DosLinkEmulator:
             self.links = matrix
 
     @staticmethod
-    def _effective_links(replay_active, links, poses):
+    def _effective_links(replay_active, links, odometry):
         return [
             [
                 bool(
                     replay_active
                     and sender != receiver
                     and links[sender][receiver]
-                    and poses[sender] is not None
+                    and odometry[sender] is not None
                 )
                 for receiver in range(len(UAV_NAMES))
             ]
@@ -192,8 +197,8 @@ class DosLinkEmulator:
     def _publish_links(self, _event):
         with self.lock:
             replay_active = self.replay_active
-            poses = [copy.deepcopy(value) for value in self.poses]
-            velocities = [copy.deepcopy(value) for value in self.velocities]
+            odometry = [copy.deepcopy(value) for value in self.odometry]
+            receive_times = list(self.odometry_receive_times)
             links = [list(row) for row in self.links]
             leader_links = list(self.leader_links)
             leader_references = [
@@ -201,7 +206,7 @@ class DosLinkEmulator:
             ]
 
         effective_links = self._effective_links(
-            replay_active, links, poses
+            replay_active, links, odometry
         )
         flattened = [
             1.0 if effective_links[sender][receiver] else 0.0
@@ -239,33 +244,54 @@ class DosLinkEmulator:
             if effective_leader_links[receiver]:
                 publisher.publish(leader_references[receiver])
 
-        stamp = rospy.Time.now()
+        relay_publish_time = rospy.Time.now()
         for (sender, receiver), publisher in self.publishers.items():
             if not effective_links[sender][receiver]:
                 continue
-            odom = Odometry()
-            odom.header.stamp = stamp
-            odom.header.frame_id = "plane_%d/local_enu" % sender
-            odom.child_frame_id = "plane_%d/base_link" % sender
-            odom.pose.pose = poses[sender].pose
-            if velocities[sender] is not None:
-                odom.twist.twist = velocities[sender].twist
-                position = poses[sender].pose.position
-                linear = velocities[sender].twist.linear
-                sample_time = poses[sender].header.stamp.to_sec()
-                if sample_time <= 0.0:
-                    sample_time = stamp.to_sec()
-                aligned = causal_align_position(
-                    (position.x, position.y, position.z),
-                    (linear.x, linear.y, linear.z),
-                    sample_time,
-                    stamp.to_sec(),
-                    self.state_alignment_max_age,
-                )
-                odom.pose.pose.position.x = aligned[0]
-                odom.pose.pose.position.y = aligned[1]
-                odom.pose.pose.position.z = aligned[2]
-            publisher.publish(odom)
+            # Forward the complete MAVROS measurement unchanged.  The source
+            # stamp is measurement time, not relay publication time; downstream
+            # alignment therefore has one unambiguous clock origin.
+            message = odometry[sender]
+            publisher.publish(message)
+            source_stamp = message.header.stamp.to_sec()
+            source_key = (int(message.header.seq), source_stamp)
+            link = (sender, receiver)
+            new_source_state = source_key != self.last_published_source_keys.get(link)
+            self.last_published_source_keys[link] = source_key
+            receive_time = receive_times[sender]
+            receive_seconds = (
+                receive_time.to_sec() if receive_time is not None else float("nan")
+            )
+            self.relay_timing_rows.append([
+                relay_publish_time.to_sec(), sender + 1, receiver + 1,
+                source_stamp, int(message.header.seq), receive_seconds,
+                (1000.0 * max(
+                    0.0, relay_publish_time.to_sec() - receive_seconds
+                ) if receive_time is not None else float("nan")),
+                1 if new_source_state else 0,
+                str(message.header.frame_id), str(message.child_frame_id),
+            ])
+        if len(self.relay_timing_rows) > 100000:
+            del self.relay_timing_rows[:-100000]
+
+    def _write_timing_csv(self):
+        if not self.timing_output_dir:
+            return
+        try:
+            os.makedirs(self.timing_output_dir, exist_ok=True)
+            path = os.path.join(
+                self.timing_output_dir, "network_relay_timing.csv"
+            )
+            with self.lock:
+                rows = list(self.relay_timing_rows)
+            with open(path, "w", newline="", encoding="utf-8") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(RELAY_TIMING_COLUMNS)
+                writer.writerows(rows)
+            rospy.loginfo("Network relay timing CSV written: %s (%d rows)",
+                          path, len(rows))
+        except Exception as error:  # pragma: no cover - shutdown diagnostics
+            rospy.logwarn("Could not write network relay timing CSV: %s", error)
 
 
 def main():
