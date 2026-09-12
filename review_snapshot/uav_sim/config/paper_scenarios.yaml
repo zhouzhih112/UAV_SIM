@@ -1,0 +1,269 @@
+version: 1
+
+experiment:
+  name: four_vtol_resilient_formation_control
+  duration: 90.0
+  # One runtime clock for reference replay, controller, DoS links and Shadow.
+  # The original Excel remains unchanged on its 200 Hz (0.005 s) time grid;
+  # runtime replay selects the nearest row at each 50 Hz control tick.
+  publish_rate: 50.0
+  controller_rate: 50.0
+  takeoff_height: 50.0
+  hover_settle_time: 3.0
+  # The 0-8 s C2 connector remains controlled and archived, while displayed
+  # curves and publication metrics start after this convergence segment.
+  evaluation_start_time: 8.0
+  minimum_reference_separation: 20.0
+
+# Synchronized fly-through row-0 start gate. Kinematic conditions alone use
+# stable_duration; position is validated by interpolated plane crossings.
+tracking_start:
+  speed_tolerance: 0.8
+  along_speed_tolerance: 0.8
+  altitude_tolerance: 1.5
+  heading_tolerance: 0.15
+  gamma_tolerance: 0.08
+  # Phase-3.10A straight-in logs measured maximum cross/relative errors of
+  # 1.41/1.78 m. A 2 m gate covers those data while remaining much stricter
+  # than the obsolete 7-8 m point gate. At 14 m/s and 50 Hz one tick is 0.28 m.
+  cross_track_tolerance: 2.0
+  along_sync_tolerance: 2.0
+  formation_tolerance: 2.0
+  crossing_sync_window: 0.15
+  # A 1.78 m measured along-formation deviation corrected over the measured
+  # 109 m stable segment needs about 0.23 m/s. Limit correction to 0.30 m/s.
+  sync_speed_gain: 0.10
+  sync_speed_limit: 0.30
+  stable_duration: 0.5
+  timeout: 180.0
+  transfer_duration: 1.0
+  # Measured run h: final turn completed 227.6-228.1 m upstream and required
+  # 118.2 m more travel to achieve 0.5 s kinematic stability. The existing
+  # 240 m entry therefore leaves about 109 m stable straight-in margin.
+  entry_distance: 240.0
+  staging_radius: 10.0
+  turn_speed: 12.5
+  turn_completion_heading_tolerance: 0.10
+  line_capture_lookahead: 30.0
+  heading_to_roll_gain: 1.2
+  roll_limit: 0.35
+  speed_gain: 0.08
+  speed_integral_gain: 0.03
+  speed_integral_limit: 0.20
+  thrust_trim: 0.369
+  thrust_min: 0.18
+  thrust_max: 0.45
+  minimum_safe_speed: 12.0
+  alpha_trim: 0.08
+  altitude_to_gamma_gain: 0.025
+  gamma_feedback_gain: 0.7
+
+# Only UAV2 and UAV3 receive an independent virtual-leader reference.  These
+# links are not remapped onto physical UAV-to-UAV links.
+leader_receivers: [uav2, uav3]
+
+scenarios:
+  nominal:
+    dos_enabled: false
+    faults_enabled: false
+  dos_only:
+    dos_enabled: true
+    faults_enabled: false
+  fault_only:
+    dos_enabled: false
+    faults_enabled: true
+  combined:
+    dos_enabled: true
+    faults_enabled: true
+  actuator_fault_source_exact:
+    dos_enabled: false
+    faults_enabled: true
+  actuator_fault_recoverable_demo:
+    dos_enabled: false
+    faults_enabled: true
+
+# All event windows use [start, end): start is included and end is excluded.
+dos_events:
+  - {id: dos01_a41, source: uav4,   receiver: uav1, start: 10.0, end: 17.0}
+  - {id: dos02_a02, source: leader, receiver: uav2, start: 15.0, end: 22.0}
+  - {id: dos03_a13, source: uav1,   receiver: uav3, start: 20.0, end: 28.0}
+  - {id: dos04_a24, source: uav2,   receiver: uav4, start: 35.0, end: 42.0}
+  - {id: dos05_a31, source: uav3,   receiver: uav1, start: 40.0, end: 48.0}
+  - {id: dos06_a42, source: uav4,   receiver: uav2, start: 50.0, end: 57.0}
+  - {id: dos07_a03, source: leader, receiver: uav3, start: 65.0, end: 71.0}
+
+# Authoritative sequential effective-control-channel fault profile. Channel
+# order is [T_effective, psi2, psi3]; in refined longitudinal mode T_effective
+# is the adapter input acceleration command in m/s^2, not normalized PX4 thrust.
+# These half-open windows reproduce the unchanged workbook Fault_Flag columns.
+fault_events:
+  - id: fault01_uav1
+    uav: uav1
+    start: 30.0
+    end: 34.0
+    rho: [0.85, 0.75, 0.80]
+    bias: [-0.15, -0.05, -0.20]
+  - id: fault02_uav2
+    uav: uav2
+    start: 45.0
+    end: 49.0
+    rho: [0.75, 0.85, 0.70]
+    bias: [-0.25, -0.10, -0.20]
+  - id: fault03_uav3
+    uav: uav3
+    start: 60.0
+    end: 64.0
+    rho: [0.80, 0.85, 0.75]
+    bias: [-0.20, -0.15, -0.15]
+  - id: fault04_uav4
+    uav: uav4
+    start: 75.0
+    end: 79.0
+    rho: [0.70, 0.80, 0.90]
+    bias: [-0.30, -0.20, -0.25]
+
+# Retain the legacy single-fault schema only for explicit historical tests.
+# The main paper scenarios above use fault_events.
+fault:
+  enabled: false
+  mode: disabled
+
+# PHASE 3.16C exact source-defined persistent actuator faults.  The formal
+# schedule interprets t <= onset_s as healthy and t > onset_s as faulty.
+actuator_fault_source_exact:
+  persistent: true
+  uav1:
+    onset_s: 30.0
+    rho: [0.9, 0.7, 0.8]
+    bias: [-0.15, -0.05, -0.25]
+  uav2:
+    onset_s: 45.0
+    rho: [0.7, 0.9, 0.6]
+    bias: [-0.35, -0.10, -0.25]
+  uav3:
+    onset_s: 55.0
+    rho: [0.8, 0.9, 0.7]
+    bias: [-0.30, -0.20, -0.15]
+  uav4:
+    enabled: false
+
+# TARGET B: independently selected recoverable case. The severe source-exact
+# profile above remains untouched.
+actuator_fault_recoverable_demo:
+  persistent: true
+  uav1:
+    onset_s: 30.0
+    rho: [0.90, 0.80, 0.80]
+    bias: [-0.10, -0.04, -0.10]
+  uav2:
+    onset_s: 45.0
+    rho: [0.80, 0.95, 0.80]
+    bias: [-0.10, -0.06, -0.10]
+  uav3:
+    onset_s: 55.0
+    rho: [0.80, 0.95, 0.80]
+    bias: [-0.10, -0.06, -0.10]
+  uav4:
+    enabled: false
+
+recording:
+  compression: lz4
+  topics:
+    - /clock
+    - /uav_sim/experiment/status
+    - /uav_sim/experiment/scenario
+    - /uav_sim/experiment/run_id
+    - /uav_sim/experiment/event_state
+    - /uav_sim/experiment/complete
+    - /uav_sim/flight_phase
+    - /uav_sim/takeoff_progress
+    - /uav_sim/takeoff_complete
+    - /uav_sim/fixed_wing_ready
+    - /uav_sim/replay_active
+    - /uav_sim/control_authority_active
+    - /uav_sim/pretrack_group_progress
+    - /uav_sim/group_crossing_time
+    - /uav_sim/tracking_start_snapshot
+    - /uav_sim/sim_time
+    - /uav_sim/controller_mode
+    - /uav_sim/controller_status
+    - /uav_sim/link_status
+    - /uav_sim/leader_link_status
+    - /uav_sim/network/effective_link_status
+    - /uav_sim/network/effective_leader_link_status
+    - /uav1/reference
+    - /uav1/state
+    - /uav1/fault_flag
+    - /uav1/dos_flag
+    - /uav1/actual_state
+    - /uav1/reference_kinematics
+    - /uav1/control/nominal
+    - /uav1/control/precompensated
+    - /uav1/control/applied
+    - /uav1/pretrack_command_diagnostic
+    - /uav1/formal_command_diagnostic
+    - /uav1/fault_estimator_diagnostic
+    - /uav1/actuator_fault_diagnostic
+    - /uav1/bounded_tracking_compensation_diagnostic
+    - /uav2/reference
+    - /uav2/state
+    - /uav2/fault_flag
+    - /uav2/dos_flag
+    - /uav2/actual_state
+    - /uav2/reference_kinematics
+    - /uav2/control/nominal
+    - /uav2/control/precompensated
+    - /uav2/control/applied
+    - /uav2/pretrack_command_diagnostic
+    - /uav2/formal_command_diagnostic
+    - /uav2/fault_estimator_diagnostic
+    - /uav2/actuator_fault_diagnostic
+    - /uav2/bounded_tracking_compensation_diagnostic
+    - /uav3/reference
+    - /uav3/state
+    - /uav3/fault_flag
+    - /uav3/dos_flag
+    - /uav3/actual_state
+    - /uav3/reference_kinematics
+    - /uav3/control/nominal
+    - /uav3/control/precompensated
+    - /uav3/control/applied
+    - /uav3/pretrack_command_diagnostic
+    - /uav3/formal_command_diagnostic
+    - /uav3/fault_estimator_diagnostic
+    - /uav3/actuator_fault_diagnostic
+    - /uav3/bounded_tracking_compensation_diagnostic
+    - /uav4/reference
+    - /uav4/state
+    - /uav4/fault_flag
+    - /uav4/dos_flag
+    - /uav4/actual_state
+    - /uav4/reference_kinematics
+    - /uav4/control/nominal
+    - /uav4/control/precompensated
+    - /uav4/control/applied
+    - /uav4/pretrack_command_diagnostic
+    - /uav4/formal_command_diagnostic
+    - /uav4/fault_estimator_diagnostic
+    - /uav4/actuator_fault_diagnostic
+    - /uav4/bounded_tracking_compensation_diagnostic
+    - /plane_0/mavros/state
+    - /plane_0/mavros/extended_state
+    - /plane_0/mavros/local_position/pose
+    - /plane_0/mavros/local_position/velocity_local
+    - /plane_0/mavros/setpoint_raw/attitude
+    - /plane_1/mavros/state
+    - /plane_1/mavros/extended_state
+    - /plane_1/mavros/local_position/pose
+    - /plane_1/mavros/local_position/velocity_local
+    - /plane_1/mavros/setpoint_raw/attitude
+    - /plane_2/mavros/state
+    - /plane_2/mavros/extended_state
+    - /plane_2/mavros/local_position/pose
+    - /plane_2/mavros/local_position/velocity_local
+    - /plane_2/mavros/setpoint_raw/attitude
+    - /plane_3/mavros/state
+    - /plane_3/mavros/extended_state
+    - /plane_3/mavros/local_position/pose
+    - /plane_3/mavros/local_position/velocity_local
+    - /plane_3/mavros/setpoint_raw/attitude
