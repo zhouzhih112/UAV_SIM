@@ -398,6 +398,10 @@ def analyze(args):
         classification += " + E. diagnostics-induced overload"
     on_p95 = np.nanmean([on.get(u, {}).get("exec_p95", np.nan) for u in UAVS])
     on_p99 = np.nanmean([on.get(u, {}).get("exec_p99", np.nan) for u in UAVS])
+    on_commit_ret = np.nanmean([on.get(u, {}).get("commit_retention", np.nan)
+                                for u in UAVS])
+    on_consume_ret = np.nanmean([on.get(u, {}).get("consume_retention", np.nan)
+                                 for u in UAVS])
     on_gap = int(sum(row[8] for row in seq_rows
                      if row[0] == os.path.basename(runs[0]["path"])))
     parameter_decision = (
@@ -417,6 +421,8 @@ def analyze(args):
         "- Controller callback-enter rate: %.3f Hz" % callback,
         "- Atomic snapshot commit rate: %.3f Hz" % commit,
         "- Consume-new rate: %.3f Hz" % consume,
+        "- Commit retention: %.2f%%; consume-new/tick retention: %.2f%%." % (
+            100.0 * on_commit_ret, 100.0 * on_consume_ret),
         "- Primary classification: **%s**" % classification,
         "",
         "## Diagnostic load comparison", "",

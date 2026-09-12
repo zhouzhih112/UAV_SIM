@@ -9,6 +9,7 @@
 - Controller callback-enter rate: 59.897 Hz
 - Atomic snapshot commit rate: 59.537 Hz
 - Consume-new rate: 32.014 Hz
+- Commit retention: 99.40%; consume-new/tick retention: 53.77%.
 - Primary classification: **A. ROS/Python callback ingress starvation**
 
 ## Diagnostic load comparison
