@@ -189,6 +189,7 @@ catkin_install_python(PROGRAMS
   scripts/analyze_r13_control_chain_sensitivity.py
   scripts/analyze_r14_velocity_command_gain_test.py
   scripts/analyze_r15_command_slew_damping.py
+  scripts/analyze_r16_formation_deadband.py
   scripts/record_raw_state_chain_r11.py
   scripts/record_ingress_pipeline_r11e.py
   scripts/plot_state_chain_v6.py

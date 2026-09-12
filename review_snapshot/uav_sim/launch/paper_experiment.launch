@@ -43,6 +43,10 @@
   <arg name="r14_velocity_command_diagnostics_enabled" default="false" />
   <arg name="r15_command_slew_diagnostics_enabled" default="false" />
   <arg name="velocity_command_slew_limit" default="0.0" />
+  <arg name="r16_formation_deadband_diagnostics_enabled" default="false" />
+  <arg name="formation_deadband_enabled" default="false" />
+  <arg name="formation_deadband_inner" default="0.05" />
+  <arg name="formation_deadband_outer" default="0.10" />
   <arg name="velocity_gain" default="0.65" />
   <arg name="formation_gain" default="0.30" />
   <!-- 0 uses the scenario duration; positive values are bounded validation runs. -->
@@ -121,6 +125,10 @@
     <arg name="r14_velocity_command_diagnostics_enabled" value="$(arg r14_velocity_command_diagnostics_enabled)" />
     <arg name="r15_command_slew_diagnostics_enabled" value="$(arg r15_command_slew_diagnostics_enabled)" />
     <arg name="velocity_command_slew_limit" value="$(arg velocity_command_slew_limit)" />
+    <arg name="r16_formation_deadband_diagnostics_enabled" value="$(arg r16_formation_deadband_diagnostics_enabled)" />
+    <arg name="formation_deadband_enabled" value="$(arg formation_deadband_enabled)" />
+    <arg name="formation_deadband_inner" value="$(arg formation_deadband_inner)" />
+    <arg name="formation_deadband_outer" value="$(arg formation_deadband_outer)" />
     <arg name="velocity_gain" value="$(arg velocity_gain)" />
     <arg name="formation_gain" value="$(arg formation_gain)" />
     <arg name="dt_speed_test_mode" value="$(arg dt_speed_test_mode)" />
@@ -189,6 +197,10 @@
     <param name="r14_velocity_command_diagnostics_enabled" value="$(arg r14_velocity_command_diagnostics_enabled)" />
     <param name="r15_command_slew_diagnostics_enabled" value="$(arg r15_command_slew_diagnostics_enabled)" />
     <param name="velocity_command_slew_limit" value="$(arg velocity_command_slew_limit)" />
+    <param name="r16_formation_deadband_diagnostics_enabled" value="$(arg r16_formation_deadband_diagnostics_enabled)" />
+    <param name="formation_deadband_enabled" value="$(arg formation_deadband_enabled)" />
+    <param name="formation_deadband_inner" value="$(arg formation_deadband_inner)" />
+    <param name="formation_deadband_outer" value="$(arg formation_deadband_outer)" />
     <param name="velocity_gain" value="$(arg velocity_gain)" />
     <param name="formation_gain" value="$(arg formation_gain)" />
     <param name="transition_timeout" value="240.0" />

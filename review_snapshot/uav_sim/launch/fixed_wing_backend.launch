@@ -41,6 +41,10 @@
   <arg name="r15_command_slew_diagnostics_enabled" default="false" />
   <!-- R15 opt-in command slew limiter. Zero preserves the production path. -->
   <arg name="velocity_command_slew_limit" default="0.0" />
+  <arg name="r16_formation_deadband_diagnostics_enabled" default="false" />
+  <arg name="formation_deadband_enabled" default="false" />
+  <arg name="formation_deadband_inner" default="0.05" />
+  <arg name="formation_deadband_outer" default="0.10" />
   <arg name="velocity_gain" default="0.65" />
   <arg name="formation_gain" default="0.30" />
   <arg name="controller_mode" default="2" />
@@ -210,6 +214,10 @@
     <param name="r14_velocity_command_diagnostics_enabled" value="$(arg r14_velocity_command_diagnostics_enabled)" />
     <param name="r15_command_slew_diagnostics_enabled" value="$(arg r15_command_slew_diagnostics_enabled)" />
     <param name="velocity_command_slew_limit" value="$(arg velocity_command_slew_limit)" />
+    <param name="r16_formation_deadband_diagnostics_enabled" value="$(arg r16_formation_deadband_diagnostics_enabled)" />
+    <param name="formation_deadband_enabled" value="$(arg formation_deadband_enabled)" />
+    <param name="formation_deadband_inner" value="$(arg formation_deadband_inner)" />
+    <param name="formation_deadband_outer" value="$(arg formation_deadband_outer)" />
     <param name="timing_output_dir" value="$(arg timing_output_dir)" />
     <param name="r9_diagnostics_enabled" value="$(arg r9_diagnostics_enabled)" />
     <param name="r10_diagnostics_enabled" value="$(arg r10_diagnostics_enabled)" />

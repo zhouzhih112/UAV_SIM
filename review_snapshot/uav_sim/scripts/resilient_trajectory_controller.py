@@ -49,6 +49,7 @@ from uav_sim.resilient_control import (
     limit_effective_command,
     limited_acceleration_preview,
     predict_position,
+    smooth_deadband,
     wrap_angle,
 )
 from uav_sim.thrust_identification import (
@@ -254,6 +255,19 @@ R15_COMMAND_SLEW_COLUMNS = (
     "actual_speed", "speed_reference", "heading_error",
     "actual_gamma", "desired_gamma", "roll_tracking_error",
     "pitch_tracking_error", "control_updated", "command_held",
+)
+R16_FORMATION_DEADBAND_COLUMNS = (
+    "mission_time", "ros_time", "uav_id", "controller_dt_ms",
+    "formation_error_raw_x", "formation_error_raw_y",
+    "formation_error_raw_z", "formation_error_effective_x",
+    "formation_error_effective_y", "formation_error_effective_z",
+    "deadband_active_x", "deadband_active_y", "deadband_scale_x",
+    "deadband_scale_y", "formation_error_raw_norm",
+    "formation_error_effective_norm", "velocity_command_raw_x",
+    "velocity_command_raw_y", "velocity_command_raw_z", "desired_heading",
+    "bank_command_raw", "bank_command_limited", "bank_actual",
+    "actual_speed", "speed_reference", "heading_error", "actual_gamma",
+    "desired_gamma", "control_updated", "command_held",
 )
 
 # R10 formation-error provenance: per-edge forensic decomposition.  Rows are
@@ -639,6 +653,9 @@ class ResilientTrajectoryController:
         self.r15_command_slew_diagnostics_enabled = bool(rospy.get_param(
             "~r15_command_slew_diagnostics_enabled", False))
         self.r15_command_slew_rows = []
+        self.r16_formation_deadband_diagnostics_enabled = bool(rospy.get_param(
+            "~r16_formation_deadband_diagnostics_enabled", False))
+        self.r16_formation_deadband_rows = []
         self.r9_setpoint_sequences = [0] * len(UAV_NAMES)
         self.r9_last_setpoint_publish_times = [None] * len(UAV_NAMES)
         self.r9_last_control_execution = [None] * len(UAV_NAMES)
@@ -827,6 +844,14 @@ class ResilientTrajectoryController:
             rospy.get_param("~vertical_integral_correction_limit", 0.50)
         )
         self.formation_gain = float(rospy.get_param("~formation_gain", 0.30))
+        self.formation_deadband_enabled = bool(rospy.get_param(
+            "~formation_deadband_enabled", False))
+        self.formation_deadband_inner = float(rospy.get_param(
+            "~formation_deadband_inner", 0.05))
+        self.formation_deadband_outer = float(rospy.get_param(
+            "~formation_deadband_outer", 0.10))
+        if self.formation_deadband_inner < 0.0 or self.formation_deadband_outer <= self.formation_deadband_inner:
+            raise ValueError("formation deadband requires 0 <= inner < outer")
         self.velocity_command_slew_limit = float(rospy.get_param(
             "~velocity_command_slew_limit", 0.0))
         if self.velocity_command_slew_limit < 0.0:
@@ -1562,6 +1587,7 @@ class ResilientTrajectoryController:
                     self.r13_control_chain_rows = []
                     self.r14_velocity_command_rows = []
                     self.r15_command_slew_rows = []
+                    self.r16_formation_deadband_rows = []
                 if self.r10_diagnostics_enabled:
                     with self.timing_rows_lock:
                         self.formation_edge_rows = []
@@ -1624,6 +1650,7 @@ class ResilientTrajectoryController:
         with self.lock:
             if active and not self.experiment_active:
                 self.reference_pending_groups.clear()
+                self.r16_formation_deadband_rows = []
                 self.last_velocity_command_slew = [None] * len(UAV_NAMES)
                 self.last_velocity_command_slew_time = [None] * len(UAV_NAMES)
                 self.dt_last_reference_speed = [None] * len(UAV_NAMES)
@@ -1773,6 +1800,8 @@ class ResilientTrajectoryController:
                 self.r9_last_control_execution = [None] * len(UAV_NAMES)
                 self.altitude_error_integrals = [0.0] * len(UAV_NAMES)
                 self.last_altitude_integral_times = [None] * len(UAV_NAMES)
+                with self.timing_rows_lock:
+                    self.r16_formation_deadband_rows = []
                 self.reference_kinematics = [None] * len(UAV_NAMES)
                 for differentiator in self.reference_differentiators:
                     differentiator.reset()
@@ -2592,6 +2621,28 @@ class ResilientTrajectoryController:
             return 0.0, 0.0, 0.0
         return tuple(value / total_weight for value in residual)
 
+    def _formation_deadband_vector(self, raw_error):
+        """Apply the opt-in smooth deadband independently on x/y only."""
+        raw_error = tuple(float(value) for value in raw_error)
+        if not self.formation_deadband_enabled:
+            return raw_error, (0, 0), (1.0, 1.0)
+        effective = list(raw_error)
+        active = []
+        scales = []
+        for axis in (0, 1):
+            value = raw_error[axis]
+            effective[axis] = smooth_deadband(
+                value, self.formation_deadband_inner,
+                self.formation_deadband_outer,
+            )
+            active.append(
+                1 if abs(value) < self.formation_deadband_outer else 0
+            )
+            scales.append(
+                effective[axis] / value if abs(value) > 1.0e-12 else 0.0
+            )
+        return tuple(effective), tuple(active), tuple(scales)
+
     def _actual_angles(self, pose, velocity):
         quaternion = pose.pose.orientation
         roll, pitch, yaw = euler_from_quaternion(
@@ -2899,6 +2950,11 @@ class ResilientTrajectoryController:
             self.graceful_degradation_lambda
             if degraded_lateral_active else 1.0
         )
+        raw_formation_error = self._formation_error_vector(
+            reference_position, actual_position, neighbors)
+        effective_formation_error, deadband_active, deadband_scale = (
+            self._formation_deadband_vector(raw_formation_error)
+        )
         _, _, formation_error = cooperative_velocity_command(
             reference_position,
             reference_velocity,
@@ -2987,6 +3043,7 @@ class ResilientTrajectoryController:
                 self.minimum_speed,
                 self.maximum_speed,
                 formation_scale=formation_scale,
+                formation_error_override=effective_formation_error,
             )
 
             # Preserve the controller's unmodified cooperative output for
@@ -3661,6 +3718,20 @@ class ResilientTrajectoryController:
             "formation_error_control_z": formation_vector[2],
             "formation_error_control_norm": math.sqrt(sum(
                 value * value for value in formation_vector)),
+            "formation_error_raw_x": raw_formation_error[0],
+            "formation_error_raw_y": raw_formation_error[1],
+            "formation_error_raw_z": raw_formation_error[2],
+            "formation_error_effective_x": effective_formation_error[0],
+            "formation_error_effective_y": effective_formation_error[1],
+            "formation_error_effective_z": effective_formation_error[2],
+            "deadband_active_x": deadband_active[0],
+            "deadband_active_y": deadband_active[1],
+            "deadband_scale_x": deadband_scale[0],
+            "deadband_scale_y": deadband_scale[1],
+            "formation_error_raw_norm": math.sqrt(sum(
+                value * value for value in raw_formation_error)),
+            "formation_error_effective_norm": math.sqrt(sum(
+                value * value for value in effective_formation_error)),
             "tracking_error_x": tracking_vector[0],
             "tracking_error_y": tracking_vector[1],
             "tracking_error_z": tracking_vector[2],
@@ -3775,6 +3846,7 @@ class ResilientTrajectoryController:
         self._record_r13_control_chain(control_values)
         self._record_r14_velocity_command(control_values)
         self._record_r15_command_slew(control_values)
+        self._record_r16_formation_deadband(control_values)
         self.formal_command_diagnostic_publishers[index].publish(
             Float64MultiArray(data=[
                 now.to_sec(), 1.0 if self.experiment_active else 0.0,
@@ -4208,6 +4280,17 @@ class ResilientTrajectoryController:
             self.r15_command_slew_rows.append(row)
             if len(self.r15_command_slew_rows) > 100000:
                 del self.r15_command_slew_rows[:-100000]
+
+    def _record_r16_formation_deadband(self, values):
+        """Buffer raw/effective formation errors for the R16 test."""
+        if not self.r16_formation_deadband_diagnostics_enabled:
+            return
+        row = [values.get(name, float("nan"))
+               for name in R16_FORMATION_DEADBAND_COLUMNS]
+        with self.timing_rows_lock:
+            self.r16_formation_deadband_rows.append(row)
+            if len(self.r16_formation_deadband_rows) > 100000:
+                del self.r16_formation_deadband_rows[:-100000]
 
     def _record_r9_control_hold(self, index, now, sim_time,
                                 controller_dt_ms, target):
@@ -5066,6 +5149,8 @@ class ResilientTrajectoryController:
                 r13_control_chain_rows = list(self.r13_control_chain_rows)
                 r14_velocity_command_rows = list(self.r14_velocity_command_rows)
                 r15_command_slew_rows = list(self.r15_command_slew_rows)
+                r16_formation_deadband_rows = list(
+                    self.r16_formation_deadband_rows)
                 r12_coherent_rows = list(self.r12_coherent_rows)
                 r12_compute_rows = list(self.r12_compute_rows)
                 r12_publish_rows = list(self.r12_publish_rows)
@@ -5154,6 +5239,14 @@ class ResilientTrajectoryController:
                     writer = csv.writer(stream)
                     writer.writerow(R15_COMMAND_SLEW_COLUMNS)
                     writer.writerows(r15_command_slew_rows)
+            if self.r16_formation_deadband_diagnostics_enabled:
+                diagnostic_path = os.path.join(
+                    self.timing_output_dir, "r16_formation_deadband.csv")
+                with open(diagnostic_path, "w", newline="",
+                          encoding="utf-8") as stream:
+                    writer = csv.writer(stream)
+                    writer.writerow(R16_FORMATION_DEADBAND_COLUMNS)
+                    writer.writerows(r16_formation_deadband_rows)
             if self.r10_diagnostics_enabled:
                 for filename, columns, diagnostic_rows in (
                         ("formation_edge_diagnostics.csv",

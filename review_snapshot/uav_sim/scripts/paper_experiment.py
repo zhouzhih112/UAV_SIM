@@ -716,6 +716,14 @@ class PaperExperiment:
                 "~velocity_command_slew_limit", 0.0)),
             "r15_command_slew_diagnostics_enabled": bool(rospy.get_param(
                 "~r15_command_slew_diagnostics_enabled", False)),
+            "formation_deadband_enabled": bool(rospy.get_param(
+                "~formation_deadband_enabled", False)),
+            "formation_deadband_inner": float(rospy.get_param(
+                "~formation_deadband_inner", 0.05)),
+            "formation_deadband_outer": float(rospy.get_param(
+                "~formation_deadband_outer", 0.10)),
+            "r16_formation_deadband_diagnostics_enabled": bool(
+                rospy.get_param("~r16_formation_deadband_diagnostics_enabled", False)),
             "evaluation_start_time_s": self.evaluation_start_time,
             "gazebo_seed": self.seed,
             "started_utc": self.run_started_utc.isoformat(),

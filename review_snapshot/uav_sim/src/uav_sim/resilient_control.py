@@ -68,6 +68,29 @@ def axis_gains(value):
     return scalar, scalar, scalar
 
 
+def smooth_deadband(value, inner, outer):
+    """Continuously suppress small errors while preserving their sign.
+
+    The output is zero inside ``inner``, transitions with a cubic smoothstep
+    between ``inner`` and ``outer``, and equals the input outside ``outer``.
+    This is intentionally scalar so callers can apply it independently to
+    horizontal formation-error axes.
+    """
+    value = float(value)
+    inner = float(inner)
+    outer = float(outer)
+    if inner < 0.0 or outer <= inner:
+        raise ValueError("deadband requires 0 <= inner < outer")
+    magnitude = abs(value)
+    if magnitude <= inner:
+        return 0.0
+    if magnitude >= outer:
+        return value
+    u = (magnitude - inner) / (outer - inner)
+    scale = u * u * (3.0 - 2.0 * u)
+    return math.copysign(scale * magnitude, value)
+
+
 def limited_acceleration_preview(
     velocity,
     acceleration,
@@ -217,6 +240,7 @@ def cooperative_velocity_command(
     minimum_speed,
     maximum_speed,
     formation_scale=1.0,
+    formation_error_override=None,
 ):
     """Compute a world-frame velocity command from tracking/formation errors.
 
@@ -254,9 +278,19 @@ def cooperative_velocity_command(
     else:
         formation_error = (0.0, 0.0, 0.0)
 
+    if formation_error_override is not None:
+        if len(formation_error_override) != 3:
+            raise ValueError("formation_error_override must contain xyz values")
+        formation_error_for_command = tuple(
+            float(value) for value in formation_error_override
+        )
+    else:
+        formation_error_for_command = formation_error
+
     scale_formation = clamp(formation_scale, 0.0, 1.0)
     combined_error = tuple(
-        tracking + scale_formation * formation_gains[axis] * formation_error[axis]
+        tracking + scale_formation * formation_gains[axis]
+        * formation_error_for_command[axis]
         for axis, tracking in enumerate(tracking_error)
     )
     command = [
@@ -279,4 +313,3 @@ def cooperative_velocity_command(
         vector_norm(tracking_error),
         vector_norm(formation_error),
     )
-
