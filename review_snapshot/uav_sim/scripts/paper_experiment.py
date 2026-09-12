@@ -89,7 +89,10 @@ STATE_SNAPSHOT_COLUMNS = (
     "control_updated", "skip_due_to_no_new_state", "pose_stamp",
     "velocity_stamp", "pose_velocity_skew_ms", "global_state_skew_ms",
     "position_x", "position_y", "position_z", "velocity_x", "velocity_y",
-    "velocity_z",
+    "velocity_z", "seq_changed", "snapshot_reused_this_tick",
+    "measurement_age_ms", "cache_age_ms", "source_stamp", "receive_time",
+    "valid_state", "new_mask_code", "reuse_mask_code", "valid_mask_code",
+    "hold_reason_code",
 )
 ATTITUDE_ID_COLUMNS = (
     "ros_time", "experiment_time", "uav_id", "excitation_enabled",
@@ -679,6 +682,10 @@ class PaperExperiment:
             "r11c_source_feedback_rate_hz": float(rospy.get_param(
                 "/uav_sim/experiment/r11c_source_feedback_rate", 125.0
             )),
+            "r11d_state_consumption_mode": str(rospy.get_param(
+                "~r11d_state_consumption_mode",
+                "LEGACY_FRESH_SEQ_GATE",
+            )).strip().upper(),
             "evaluation_start_time_s": self.evaluation_start_time,
             "gazebo_seed": self.seed,
             "started_utc": self.run_started_utc.isoformat(),

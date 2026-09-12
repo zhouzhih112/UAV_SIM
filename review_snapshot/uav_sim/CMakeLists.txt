@@ -180,6 +180,8 @@ catkin_install_python(PROGRAMS
   scripts/analyze_raw_state_chain_r11.py
   scripts/analyze_px4_vs_mavros_r11_a1.py
   scripts/analyze_r11_b_mavros_nyquist.py
+  scripts/analyze_r11_c_source_fix.py
+  scripts/analyze_r11_d_decoupled_state.py
   scripts/record_raw_state_chain_r11.py
   scripts/plot_state_chain_v6.py
   scripts/plot_formation_error_v6.py

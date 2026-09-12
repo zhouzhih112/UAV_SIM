@@ -24,6 +24,7 @@
        to the current 50 Hz LOCAL_POSITION_NED pipeline. -->
   <arg name="r11c_state_source_mode" default="OFF" />
   <arg name="r11c_source_feedback_rate" default="125.0" />
+  <arg name="r11d_state_consumption_mode" default="LEGACY_FRESH_SEQ_GATE" />
   <arg name="controller_mode" default="2" />
   <arg name="dt_speed_test_mode" default="OFF" />
   <arg name="dt_thrust_trim_norm" default="0.369" />
@@ -180,6 +181,7 @@
     <param name="r11_state_fix_mode" value="$(arg r11_state_fix_mode)" />
     <param name="r11_state_resample_delay" value="$(arg r11_state_resample_delay)" />
     <param name="r11_state_history_size" value="$(arg r11_state_history_size)" />
+    <param name="r11d_state_consumption_mode" value="$(arg r11d_state_consumption_mode)" />
     <param name="timing_output_dir" value="$(arg timing_output_dir)" />
     <param name="r9_diagnostics_enabled" value="$(arg r9_diagnostics_enabled)" />
     <param name="r10_diagnostics_enabled" value="$(arg r10_diagnostics_enabled)" />

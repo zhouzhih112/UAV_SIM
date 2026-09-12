@@ -97,7 +97,21 @@ STATE_CHAIN_TIMING_COLUMNS = (
     "snapshot_generated", "controller_time", "state_age_ms",
     "controller_exec_ms", "new_state", "control_updated",
     "skip_no_new_state", "queue_backlog_estimate",
+    # R11-D: state-consumption provenance.  These fields are intentionally
+    # appended so earlier timing columns retain their meaning.
+    "seq_changed", "snapshot_reused_this_tick", "source_stamp",
+    "receive_time", "measurement_age_ms", "cache_age_ms", "valid_state",
+    "group_source_skew_ms", "new_mask", "reuse_mask", "valid_mask",
+    "hold_reason",
 )
+
+R11D_HOLD_REASONS = (
+    "NONE", "MISSING_SNAPSHOT", "STALE_MEASUREMENT",
+    "SOURCE_SKEW_TOO_LARGE", "INVALID_STATE", "NO_NEW_SEQ",
+)
+R11D_HOLD_REASON_CODES = {
+    reason: index for index, reason in enumerate(R11D_HOLD_REASONS)
+}
 R11_STATE_RESAMPLE_COLUMNS = (
     "ros_time", "experiment_time", "uav_id", "mode",
     "raw_snapshot_seq", "raw_source_stamp", "resampled_source_stamp",
@@ -430,6 +444,19 @@ class ResilientTrajectoryController:
             raise ValueError(
                 "R11-B HIGH_RATE_SOURCE is unavailable: no high-rate PX4 "
                 "ROS local-position topic is exposed in this runtime")
+        # R11-D decouples high-rate atomic snapshot ingestion from the fixed
+        # 50 Hz control consumer.  The default is deliberately legacy so an
+        # existing launch remains byte-for-byte comparable; the A/B fixed arm
+        # opts into reuse of a still-fresh complete snapshot.
+        self.r11d_state_consumption_mode = str(rospy.get_param(
+            "~r11d_state_consumption_mode",
+            "LEGACY_FRESH_SEQ_GATE",
+        )).strip().upper()
+        if self.r11d_state_consumption_mode not in (
+                "LEGACY_FRESH_SEQ_GATE", "LATEST_VALID_SNAPSHOT"):
+            raise ValueError(
+                "~r11d_state_consumption_mode must be "
+                "LEGACY_FRESH_SEQ_GATE or LATEST_VALID_SNAPSHOT")
         self.r11_state_resample_delay = float(rospy.get_param(
             "~r11_state_resample_delay", 0.009))
         self.r11_state_history_size = int(rospy.get_param(
@@ -1283,6 +1310,12 @@ class ResilientTrajectoryController:
             "controller rate remains %.1f Hz",
             self.r11_state_fix_mode, self.r11_state_resample_delay,
             self.r11_state_history_size, self.update_rate,
+        )
+        rospy.loginfo(
+            "R11-D state consumption mode=%s; freshness=%.3f s; "
+            "group source-skew limit uses same %.3f s validated window",
+            self.r11d_state_consumption_mode, self.state_alignment_max_age,
+            self.state_alignment_max_age,
         )
         rospy.loginfo(
             "Smoothed derivative feed-forward enabled: velocity/acceleration "
@@ -3714,17 +3747,140 @@ class ResilientTrajectoryController:
             self._record_r9_control_hold(
                 index, now, sim_time, controller_dt_ms, command)
 
+    @staticmethod
+    def _r11d_mask_code(flags):
+        """Encode UAV1..UAV4 boolean flags as a compact integer mask."""
+        return sum((1 << index) for index, enabled in enumerate(flags)
+                   if enabled)
+
+    def _r11d_snapshot_facts(self, now, snapshots):
+        """Return validity/age/skew facts for one immutable snapshot set.
+
+        The existing ``state_alignment_max_age`` is the only validated
+        freshness window in the controller.  R11-D deliberately reuses it as
+        the group source-skew limit instead of introducing a new threshold.
+        No signal filtering, prediction, or threshold widening occurs here.
+        """
+        now_seconds = now.to_sec()
+        measurement_ages = [float("nan")] * len(UAV_NAMES)
+        cache_ages = [float("nan")] * len(UAV_NAMES)
+        valid_flags = [False] * len(UAV_NAMES)
+        for index, snapshot in enumerate(snapshots):
+            if snapshot is None:
+                continue
+            try:
+                source_stamp = float(snapshot.stamp.to_sec())
+                receive_time = float(snapshot.recv_time.to_sec())
+                measurement_age = max(0.0, now_seconds - source_stamp)
+                cache_age = max(0.0, now_seconds - receive_time)
+                finite_values = (
+                    source_stamp, receive_time,
+                    float(snapshot.pose.pose.position.x),
+                    float(snapshot.pose.pose.position.y),
+                    float(snapshot.pose.pose.position.z),
+                    float(snapshot.velocity.twist.linear.x),
+                    float(snapshot.velocity.twist.linear.y),
+                    float(snapshot.velocity.twist.linear.z),
+                )
+                finite = all(math.isfinite(value)
+                             for value in finite_values)
+                measurement_ages[index] = measurement_age
+                cache_ages[index] = cache_age
+                valid_flags[index] = bool(
+                    finite
+                    and measurement_age <= self.state_alignment_max_age
+                    and cache_age <= self.state_alignment_max_age
+                )
+            except (AttributeError, TypeError, ValueError):
+                continue
+        finite_stamps = [
+            float(snapshots[index].stamp.to_sec())
+            for index in self.controlled_uav_ids
+            if snapshots[index] is not None
+            and math.isfinite(float(snapshots[index].stamp.to_sec()))
+        ]
+        source_skew = (
+            max(finite_stamps) - min(finite_stamps)
+            if len(finite_stamps) == len(self.controlled_uav_ids)
+            else float("nan")
+        )
+        source_skew_ok = (
+            math.isfinite(source_skew)
+            and source_skew <= self.state_alignment_max_age
+        )
+        complete = all(
+            snapshots[index] is not None for index in self.controlled_uav_ids
+        )
+        valid_complete = all(
+            valid_flags[index] for index in self.controlled_uav_ids
+        )
+        return (measurement_ages, cache_ages, valid_flags, source_skew,
+                complete, valid_complete, source_skew_ok)
+
+    def _r11d_hold_reason(self, snapshots, valid_flags, source_skew,
+                          source_skew_ok, complete, valid_complete,
+                          has_new_complete_snapshot):
+        """Classify a state-consumption HOLD without hiding its cause."""
+        if not complete:
+            return "MISSING_SNAPSHOT"
+        if not valid_complete:
+            # Distinguish finite-but-old data from malformed/non-finite data.
+            for index in self.controlled_uav_ids:
+                if snapshots[index] is None or not valid_flags[index]:
+                    snapshot = snapshots[index]
+                    if snapshot is None:
+                        return "MISSING_SNAPSHOT"
+                    try:
+                        values = (
+                            float(snapshot.stamp.to_sec()),
+                            float(snapshot.recv_time.to_sec()),
+                            float(snapshot.pose.pose.position.x),
+                            float(snapshot.pose.pose.position.y),
+                            float(snapshot.pose.pose.position.z),
+                            float(snapshot.velocity.twist.linear.x),
+                            float(snapshot.velocity.twist.linear.y),
+                            float(snapshot.velocity.twist.linear.z),
+                        )
+                        if not all(math.isfinite(value) for value in values):
+                            return "INVALID_STATE"
+                    except (AttributeError, TypeError, ValueError):
+                        return "INVALID_STATE"
+                    return "STALE_MEASUREMENT"
+        if not source_skew_ok:
+            return "SOURCE_SKEW_TOO_LARGE"
+        if (self.r11d_state_consumption_mode == "LEGACY_FRESH_SEQ_GATE"
+                and not has_new_complete_snapshot):
+            return "NO_NEW_SEQ"
+        return "NONE"
+
     def _append_timing_row(self, index, now, snapshot, snapshot_generated,
                            control_updated, skip_no_new_state,
-                           controller_exec_ms=None):
+                           controller_exec_ms=None, seq_changed=None,
+                           snapshot_reused=False, measurement_age_ms=None,
+                           cache_age_ms=None, valid_state=None,
+                           group_source_skew_ms=None, new_mask=0,
+                           reuse_mask=0, valid_mask=0, hold_reason="NONE"):
         """Buffer one timing row without doing any file IO in a callback."""
         if snapshot is None:
             msg_stamp = snapshot_time = state_age_ms = snapshot_seq = ""
+            source_stamp = receive_time = ""
+            measurement_age = cache_age = ""
         else:
             msg_stamp = snapshot.stamp.to_sec()
             snapshot_time = snapshot.recv_time.to_sec()
             state_age_ms = 1000.0 * max(0.0, now.to_sec() - msg_stamp)
             snapshot_seq = snapshot.seq
+            source_stamp = msg_stamp
+            receive_time = snapshot_time
+            measurement_age = (
+                float(measurement_age_ms)
+                if measurement_age_ms is not None else state_age_ms
+            )
+            cache_age = (
+                float(cache_age_ms)
+                if cache_age_ms is not None else
+                1000.0 * max(0.0, now.to_sec() - snapshot_time)
+            )
         row = [
             now.to_sec(), index + 1,
             msg_stamp,
@@ -3748,6 +3904,17 @@ class ResilientTrajectoryController:
             1 if control_updated else 0,
             1 if skip_no_new_state else 0,
             "",
+            (1 if seq_changed else 0) if seq_changed is not None else "",
+            1 if snapshot_reused else 0,
+            source_stamp,
+            receive_time,
+            measurement_age,
+            cache_age,
+            (1 if valid_state else 0) if valid_state is not None else "",
+            (float(group_source_skew_ms)
+             if group_source_skew_ms is not None else ""),
+            int(new_mask), int(reuse_mask), int(valid_mask),
+            str(hold_reason),
         ]
         with self.timing_rows_lock:
             self.timing_rows.append(row)
@@ -4429,14 +4596,47 @@ class ResilientTrajectoryController:
             and snapshot_sequences[index] != last_used_sequences[index]
             for index in range(len(UAV_NAMES))
         ]
+        (measurement_ages, cache_ages, valid_flags, source_skew,
+         complete_from_facts, valid_complete_snapshot,
+         source_skew_ok) = self._r11d_snapshot_facts(now, snapshots)
         have_complete_snapshot = all(
             snapshot is not None for snapshot in controlled_snapshots
         )
+        # ``complete_from_facts`` uses the same controlled-UAV set and is
+        # retained as a diagnostic consistency check, while this explicit
+        # expression preserves the legacy path's exact semantics.
+        have_complete_snapshot = bool(have_complete_snapshot
+                                      and complete_from_facts)
         has_new_complete_snapshot = have_complete_snapshot and all(
             snapshot_sequences[index] != last_used_sequences[index]
             for index in self.controlled_uav_ids
         )
-        if not has_new_complete_snapshot:
+        if self.r11d_state_consumption_mode == "LATEST_VALID_SNAPSHOT":
+            state_ready = bool(
+                have_complete_snapshot and valid_complete_snapshot
+                and source_skew_ok
+            )
+        else:
+            # Baseline_M keeps the R11-C all-four fresh-seq gate unchanged.
+            state_ready = bool(has_new_complete_snapshot)
+        if state_ready:
+            reuse_flags = [
+                bool(valid_flags[index] and not new_flags[index])
+                for index in range(len(UAV_NAMES))
+            ]
+            hold_reason = "NONE"
+        else:
+            reuse_flags = [False] * len(UAV_NAMES)
+            if self.r11d_state_consumption_mode == "LATEST_VALID_SNAPSHOT":
+                hold_reason = self._r11d_hold_reason(
+                    snapshots, valid_flags, source_skew, source_skew_ok,
+                    have_complete_snapshot, valid_complete_snapshot,
+                    has_new_complete_snapshot)
+            elif not have_complete_snapshot:
+                hold_reason = "MISSING_SNAPSHOT"
+            else:
+                hold_reason = "NO_NEW_SEQ"
+        if not state_ready:
             self._append_reference_timing_row(
                 now, sim_time, reference_source_timestamps,
                 reference_sequences, reference_receive_timestamps, False)
@@ -4448,9 +4648,29 @@ class ResilientTrajectoryController:
                         self.state_skip_count[index] += 1
                     self._append_timing_row(
                         index, now, snapshots[index],
-                        bool(new_flags[index]), False, True)
+                        bool(new_flags[index]), False, True,
+                        seq_changed=bool(new_flags[index]),
+                        snapshot_reused=False,
+                        measurement_age_ms=(
+                            1000.0 * measurement_ages[index]
+                            if math.isfinite(measurement_ages[index])
+                            else None),
+                        cache_age_ms=(
+                            1000.0 * cache_ages[index]
+                            if math.isfinite(cache_ages[index]) else None),
+                        valid_state=bool(valid_flags[index]),
+                        group_source_skew_ms=(
+                            1000.0 * source_skew
+                            if math.isfinite(source_skew) else None),
+                        new_mask=self._r11d_mask_code(new_flags),
+                        reuse_mask=self._r11d_mask_code(reuse_flags),
+                        valid_mask=self._r11d_mask_code(valid_flags),
+                        hold_reason=hold_reason)
             self._publish_snapshot_diagnostics(
-                now, snapshots, new_flags, control_updated=False)
+                now, snapshots, new_flags, control_updated=False,
+                reuse_flags=reuse_flags, valid_flags=valid_flags,
+                measurement_ages=measurement_ages, cache_ages=cache_ages,
+                source_skew=source_skew, hold_reason=hold_reason)
             self._record_r11_state_resample_rows(
                 now, sim_time, raw_snapshots, snapshots, None)
             self._record_r10_2_alignment_phase(
@@ -4511,7 +4731,10 @@ class ResilientTrajectoryController:
             for snapshot in snapshots
         ]
         self._publish_snapshot_diagnostics(
-            now, snapshots, new_flags, control_updated=True)
+            now, snapshots, new_flags, control_updated=True,
+            reuse_flags=reuse_flags, valid_flags=valid_flags,
+            measurement_ages=measurement_ages, cache_ages=cache_ages,
+            source_skew=source_skew, hold_reason=hold_reason)
 
         # A timer callback can take its snapshot just before the crossing
         # callback acquires the lock.  Repair that snapshot locally as well as
@@ -4695,7 +4918,23 @@ class ResilientTrajectoryController:
             )
             self._append_timing_row(
                 receiver, now, snapshots[receiver], True, True, False,
-                controller_exec_ms=uav_exec_ms)
+                controller_exec_ms=uav_exec_ms,
+                seq_changed=bool(new_flags[receiver]),
+                snapshot_reused=bool(reuse_flags[receiver]),
+                measurement_age_ms=(
+                    1000.0 * measurement_ages[receiver]
+                    if math.isfinite(measurement_ages[receiver]) else None),
+                cache_age_ms=(
+                    1000.0 * cache_ages[receiver]
+                    if math.isfinite(cache_ages[receiver]) else None),
+                valid_state=bool(valid_flags[receiver]),
+                group_source_skew_ms=(
+                    1000.0 * source_skew
+                    if math.isfinite(source_skew) else None),
+                new_mask=self._r11d_mask_code(new_flags),
+                reuse_mask=self._r11d_mask_code(reuse_flags),
+                valid_mask=self._r11d_mask_code(valid_flags),
+                hold_reason=hold_reason)
         total_exec_ms = 1000.0 * (time.perf_counter() - update_started)
         self.controller_total_exec_samples.append(total_exec_ms / 1000.0)
         del self.controller_total_exec_samples[:-5000]
@@ -4724,8 +4963,24 @@ class ResilientTrajectoryController:
         return values[lower] + fraction * (values[upper] - values[lower])
 
     def _publish_snapshot_diagnostics(
-            self, now, snapshots, new_flags, control_updated):
-        """Publish per-UAV snapshot/hold facts for offline V4/V5 comparison."""
+            self, now, snapshots, new_flags, control_updated,
+            reuse_flags=None, valid_flags=None, measurement_ages=None,
+            cache_ages=None, source_skew=float("nan"), hold_reason="NONE"):
+        """Publish per-UAV snapshot/consumption facts for R11-D analysis."""
+        reuse_flags = (list(reuse_flags) if reuse_flags is not None
+                       else [False] * len(UAV_NAMES))
+        valid_flags = (list(valid_flags) if valid_flags is not None
+                       else [snapshot is not None for snapshot in snapshots])
+        measurement_ages = (list(measurement_ages)
+                            if measurement_ages is not None
+                            else [float("nan")] * len(UAV_NAMES))
+        cache_ages = (list(cache_ages) if cache_ages is not None
+                      else [float("nan")] * len(UAV_NAMES))
+        new_mask = self._r11d_mask_code(new_flags)
+        reuse_mask = self._r11d_mask_code(reuse_flags)
+        valid_mask = self._r11d_mask_code(valid_flags)
+        hold_reason_code = R11D_HOLD_REASON_CODES.get(str(hold_reason),
+                                                        R11D_HOLD_REASON_CODES["INVALID_STATE"])
         with self.state_lock:
             source_periods = [
                 list(values) for values in self.state_period_samples
@@ -4754,6 +5009,10 @@ class ResilientTrajectoryController:
                     global_skew_ms,
                     float("nan"), float("nan"), float("nan"),
                     float("nan"), float("nan"), float("nan"),
+                    0.0, 0.0, float("nan"), float("nan"),
+                    float("nan"), float("nan"), 0.0,
+                    float(new_mask), float(reuse_mask), float(valid_mask),
+                    float(hold_reason_code),
                 ]
             else:
                 state_dt_ms = (
@@ -4780,6 +5039,18 @@ class ResilientTrajectoryController:
                     float(snapshot.velocity.twist.linear.x),
                     float(snapshot.velocity.twist.linear.y),
                     float(snapshot.velocity.twist.linear.z),
+                    1.0 if new_flags[index] else 0.0,
+                    1.0 if reuse_flags[index] else 0.0,
+                    float(measurement_ages[index]) * 1000.0
+                    if math.isfinite(float(measurement_ages[index]))
+                    else float("nan"),
+                    float(cache_ages[index]) * 1000.0
+                    if math.isfinite(float(cache_ages[index]))
+                    else float("nan"),
+                    snapshot.stamp.to_sec(), snapshot.recv_time.to_sec(),
+                    1.0 if valid_flags[index] else 0.0,
+                    float(new_mask), float(reuse_mask), float(valid_mask),
+                    float(hold_reason_code),
                 ]
             publisher = self.state_snapshot_diagnostic_publishers[index]
             if publisher is not None:
