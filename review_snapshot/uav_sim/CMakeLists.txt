@@ -174,6 +174,7 @@ catkin_install_python(PROGRAMS
   scripts/state_chain_diagnostic.py
   scripts/analyze_state_chain_v6.py
   scripts/analyze_end_to_end_time_r8.py
+  scripts/analyze_control_execution_r9.py
   scripts/plot_state_chain_v6.py
   scripts/plot_formation_error_v6.py
   scripts/dt_lstm_ros_controller.py

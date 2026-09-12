@@ -1,0 +1,364 @@
+manifest_success: true
+approach_abort: false
+r9_diagnostics_enabled: true
+formation_metrics:
+  UAV1:
+    rmse_8_90_m: 0.0870151034930975
+    max_30_40_m: 0.1831049133763623
+    first_difference_rms_m: 0.06015625755273582
+  UAV2:
+    rmse_8_90_m: 0.10474170767786378
+    max_30_40_m: 0.3561361614586958
+    first_difference_rms_m: 0.029474421797969084
+  UAV3:
+    rmse_8_90_m: 0.08877452298304853
+    max_30_40_m: 0.2905788884310081
+    first_difference_rms_m: 0.034107511472170546
+  UAV4:
+    rmse_8_90_m: 0.04477287438016715
+    max_30_40_m: 0.12262750969794836
+    first_difference_rms_m: 0.028694592809450938
+controller_timing_ms:
+  count: 16328
+  mean: 20.08231259186673
+  std: 2.732045435370949
+  p95: 24.00000000000091
+  p99: 31.999999999982265
+  max: 63.99999999999295
+  min: 3.9999999999906777
+  gt30ms_count: 204
+  gt40ms_count: 16
+setpoint_interval_ms:
+  count: 16392
+  mean: 20.00829673011225
+  std: 6.490743454210829
+  p95: 31.999999999982265
+  p99: 36.000000000001364
+  max: 79.99999999998408
+  min: 0.0
+  gt30ms_count: 857
+  gt40ms_count: 71
+limiter_activation:
+  UAV1:
+    angle_limit_activation_fraction: 0.0
+    rate_limit_activation_fraction: 0.053697827678789355
+  UAV2:
+    angle_limit_activation_fraction: 0.0
+    rate_limit_activation_fraction: 0.05760312423724676
+  UAV3:
+    angle_limit_activation_fraction: 0.0
+    rate_limit_activation_fraction: 0.04637539663168172
+  UAV4:
+    angle_limit_activation_fraction: 0.0
+    rate_limit_activation_fraction: 0.038564803514766904
+heading_tracking:
+  UAV1:
+    rmse_wrapped_error_deg: 0.843581853064479
+    p95_abs_error_deg: 0.9569089712851768
+    max_abs_error_deg: 1.865580440359133
+  UAV2:
+    rmse_wrapped_error_deg: 0.8531783408548174
+    p95_abs_error_deg: 0.9623731589207097
+    max_abs_error_deg: 1.853598533369163
+  UAV3:
+    rmse_wrapped_error_deg: 0.8461395712272115
+    p95_abs_error_deg: 0.9648145806245653
+    max_abs_error_deg: 1.9426249075603632
+  UAV4:
+    rmse_wrapped_error_deg: 0.8401359660073181
+    p95_abs_error_deg: 0.96456787518464
+    max_abs_error_deg: 1.9511133217484278
+heading_wrap_check:
+  UAV1:
+    max_abs_raw_deg: 1.865580440359125
+    max_abs_wrapped_deg: 1.865580440359133
+    raw_abs_gt_180_count: 0
+    raw_abs_gt_300_count: 0
+    wrap_consistency_rmse_deg: 7.276062755954703e-15
+  UAV2:
+    max_abs_raw_deg: 1.853598533369158
+    max_abs_wrapped_deg: 1.853598533369163
+    raw_abs_gt_180_count: 0
+    raw_abs_gt_300_count: 0
+    wrap_consistency_rmse_deg: 7.291554507015289e-15
+  UAV3:
+    max_abs_raw_deg: 1.9426249075603663
+    max_abs_wrapped_deg: 1.9426249075603632
+    raw_abs_gt_180_count: 0
+    raw_abs_gt_300_count: 0
+    wrap_consistency_rmse_deg: 7.416218069860708e-15
+  UAV4:
+    max_abs_raw_deg: 1.9511133217484373
+    max_abs_wrapped_deg: 1.9511133217484278
+    raw_abs_gt_180_count: 0
+    raw_abs_gt_300_count: 0
+    wrap_consistency_rmse_deg: 7.293477839932849e-15
+bank_tracking:
+  UAV1:
+    rmse_deg: 0.241828322071839
+    p95_abs_deg: 0.499916786320181
+    max_abs_deg: 0.682568193052911
+  UAV2:
+    rmse_deg: 0.2549312835227373
+    p95_abs_deg: 0.48396565149764503
+    max_abs_deg: 0.6811341919121647
+  UAV3:
+    rmse_deg: 0.23687485695907204
+    p95_abs_deg: 0.49822810570909887
+    max_abs_deg: 0.6539804523764218
+  UAV4:
+    rmse_deg: 0.23863993948326614
+    p95_abs_deg: 0.503274692284996
+    max_abs_deg: 0.6422710206958526
+derivative_dt_check:
+  UAV1:
+    finite_pair_count: 4097
+    term_vs_dt_zero_lag_correlation: -0.025003487044934488
+    dt_gt_30ms_count: 500
+    dt_gt_30ms_term_rms: 0.0022286200630296043
+    dt_le_30ms_term_rms: 0.002450676109478185
+  UAV2:
+    finite_pair_count: 4097
+    term_vs_dt_zero_lag_correlation: -0.013541755333912737
+    dt_gt_30ms_count: 500
+    dt_gt_30ms_term_rms: 0.0020749239585974295
+    dt_le_30ms_term_rms: 0.002333332698487016
+  UAV3:
+    finite_pair_count: 4097
+    term_vs_dt_zero_lag_correlation: -0.023641733697266423
+    dt_gt_30ms_count: 500
+    dt_gt_30ms_term_rms: 0.002144619837312656
+    dt_le_30ms_term_rms: 0.0023518269645371663
+  UAV4:
+    finite_pair_count: 4097
+    term_vs_dt_zero_lag_correlation: -0.018376251186471595
+    dt_gt_30ms_count: 500
+    dt_gt_30ms_term_rms: 0.002103451679617977
+    dt_le_30ms_term_rms: 0.0024250385776339992
+spike_derivative_threshold: 6.109178070608131
+top_spike_count: 10
+condition_statistics:
+- spike_threshold_control_derivative: 5.437596008008116
+  bank_rate_active:
+    active_fraction: 0.049054113506379234
+    active_derivative_rms: 1.9169958327819618
+    inactive_derivative_rms: 1.769158278443758
+    p_spike_given_active: 0.013636363636363636
+    p_spike_given_inactive: 0.009853400624849795
+  large_dt:
+    active_fraction: 0.011658600967883855
+    active_derivative_rms: 0.9791876677505297
+    inactive_derivative_rms: 1.7844352049687349
+    p_spike_given_active: 0.0
+    p_spike_given_inactive: 0.010166358595194085
+  large_setpoint_interval:
+    active_fraction: 0.029256489221293445
+    active_derivative_rms: 1.2640670069256053
+    inactive_derivative_rms: 1.7843989808020881
+    p_spike_given_active: 0.0
+    p_spike_given_inactive: 0.010215927559786394
+- spike_threshold_control_derivative: 4.818171568785889
+  bank_rate_active:
+    active_fraction: 0.05301363836339639
+    active_derivative_rms: 1.5663508050437878
+    inactive_derivative_rms: 2.0372709797085724
+    p_spike_given_active: 0.00423728813559322
+    p_spike_given_inactive: 0.01037394451145959
+  large_dt:
+    active_fraction: 0.011658600967883855
+    active_derivative_rms: 1.0584742205756736
+    inactive_derivative_rms: 2.0236212888895793
+    p_spike_given_active: 0.018867924528301886
+    p_spike_given_inactive: 0.009935304990757857
+  large_setpoint_interval:
+    active_fraction: 0.030796304443466784
+    active_derivative_rms: 1.6880372125698018
+    inactive_derivative_rms: 2.0245225649549856
+    p_spike_given_active: 0.014388489208633094
+    p_spike_given_inactive: 0.009900990099009901
+- spike_threshold_control_derivative: 6.381310043079541
+  bank_rate_active:
+    active_fraction: 0.042454905411350635
+    active_derivative_rms: 1.8703153067934861
+    inactive_derivative_rms: 1.9608050549661016
+    p_spike_given_active: 0.0106951871657754
+    p_spike_given_inactive: 0.010014306151645207
+  large_dt:
+    active_fraction: 0.011658600967883855
+    active_derivative_rms: 1.0262560161126542
+    inactive_derivative_rms: 1.9656964456614334
+    p_spike_given_active: 0.0
+    p_spike_given_inactive: 0.010166358595194085
+  large_setpoint_interval:
+    active_fraction: 0.06423229212494501
+    active_derivative_rms: 2.732604794846984
+    inactive_derivative_rms: 1.9033845171495059
+    p_spike_given_active: 0.01694915254237288
+    p_spike_given_inactive: 0.009650180940892641
+- spike_threshold_control_derivative: 6.847848926302028
+  bank_rate_active:
+    active_fraction: 0.0354157501099868
+    active_derivative_rms: 1.6481128736091066
+    inactive_derivative_rms: 2.49539143914574
+    p_spike_given_active: 0.0
+    p_spike_given_inactive: 0.010411736867013724
+  large_dt:
+    active_fraction: 0.011658600967883855
+    active_derivative_rms: 1.1492784842810773
+    inactive_derivative_rms: 2.4822023174677663
+    p_spike_given_active: 0.0
+    p_spike_given_inactive: 0.010166358595194085
+  large_setpoint_interval:
+    active_fraction: 0.08776946766388033
+    active_derivative_rms: 2.667313344345737
+    inactive_derivative_rms: 2.452921730160493
+    p_spike_given_active: 0.011661807580174927
+    p_spike_given_inactive: 0.009905894006934125
+lag_correlations_30_40:
+  UAV1:
+    controller_dt_ms:
+      zero_lag: 0.06563640806405939
+      best_lag:
+        lag_ms: -80.0
+        correlation: -0.13900757883697684
+    setpoint_interval_ms:
+      zero_lag: 0.06370226441178371
+      best_lag:
+        lag_ms: 140.0
+        correlation: -0.09514049807552462
+    bank_rate_limiter_active:
+      zero_lag: 0.003058861264162833
+      best_lag:
+        lag_ms: -80.0
+        correlation: -0.36347033937934514
+    bank_tracking_error:
+      zero_lag: -0.10158773421567258
+      best_lag:
+        lag_ms: 0.0
+        correlation: -0.10158773421567258
+    heading_error:
+      zero_lag: -0.05759149435199135
+      best_lag:
+        lag_ms: -480.0
+        correlation: -0.07785655773040866
+    velocity_command_derivative:
+      zero_lag: -0.03459270620722394
+      best_lag:
+        lag_ms: -500.0
+        correlation: -0.04437847063230042
+  UAV2:
+    controller_dt_ms:
+      zero_lag: -0.19269831842202306
+      best_lag:
+        lag_ms: 0.0
+        correlation: -0.19269831842202306
+    setpoint_interval_ms:
+      zero_lag: -0.17192949321621626
+      best_lag:
+        lag_ms: -20.0
+        correlation: -0.17197461534469072
+    bank_rate_limiter_active:
+      zero_lag: -0.014670151851103642
+      best_lag:
+        lag_ms: 440.0
+        correlation: 0.2684382674274543
+    bank_tracking_error:
+      zero_lag: 0.06762597484572656
+      best_lag:
+        lag_ms: -140.0
+        correlation: 0.10471070445345342
+    heading_error:
+      zero_lag: 0.04020124112262695
+      best_lag:
+        lag_ms: 360.0
+        correlation: 0.043562858105328645
+    velocity_command_derivative:
+      zero_lag: 0.03694800297195627
+      best_lag:
+        lag_ms: 180.0
+        correlation: 0.05013931211352014
+  UAV3:
+    controller_dt_ms:
+      zero_lag: 0.1983231008264595
+      best_lag:
+        lag_ms: 0.0
+        correlation: 0.1983231008264595
+    setpoint_interval_ms:
+      zero_lag: 0.2131690184936766
+      best_lag:
+        lag_ms: -20.0
+        correlation: 0.21318068135637758
+    bank_rate_limiter_active:
+      zero_lag: 0.008653846177734913
+      best_lag:
+        lag_ms: 140.0
+        correlation: -0.3053730067472602
+    bank_tracking_error:
+      zero_lag: -0.030123163061881102
+      best_lag:
+        lag_ms: -140.0
+        correlation: -0.05923804781090188
+    heading_error:
+      zero_lag: 0.010046722684775805
+      best_lag:
+        lag_ms: 500.0
+        correlation: 0.019625733964527742
+    velocity_command_derivative:
+      zero_lag: -0.027324952129415745
+      best_lag:
+        lag_ms: 180.0
+        correlation: -0.04269113555655889
+  UAV4:
+    controller_dt_ms:
+      zero_lag: 0.18313382855852448
+      best_lag:
+        lag_ms: -100.0
+        correlation: -0.24362527722682137
+    setpoint_interval_ms:
+      zero_lag: 0.20982978307648348
+      best_lag:
+        lag_ms: -20.0
+        correlation: 0.20992486638477678
+    bank_rate_limiter_active:
+      zero_lag: 0.0072384410805670756
+      best_lag:
+        lag_ms: -340.0
+        correlation: -0.1618521699027434
+    bank_tracking_error:
+      zero_lag: 0.018910503085354875
+      best_lag:
+        lag_ms: 460.0
+        correlation: 0.05129028745618473
+    heading_error:
+      zero_lag: 0.03067217559459778
+      best_lag:
+        lag_ms: -300.0
+        correlation: 0.04373224946538829
+    velocity_command_derivative:
+      zero_lag: -0.010673620357056659
+      best_lag:
+        lag_ms: 380.0
+        correlation: -0.029420141083446417
+reference_timing_status: 'normal: reference skew remains zero'
+reference_skew_ms:
+  count: 4097
+  mean: 0.0
+  std: 0.0
+  p95: 0.0
+  p99: 0.0
+  max: 0.0
+  min: 0.0
+  gt30ms_count: 0
+  gt40ms_count: 0
+neighbor_measurement_age_ms:
+  count: 25788
+  mean: 28.65441290522736
+  std: 8.252970961806938
+  p95: 39.99999999999204
+  p99: 40.000000000020464
+  max: 48.00000000000182
+  min: 7.999999999981355
+  gt30ms_count: 12638
+  gt40ms_count: 645
+classification: F — evidence currently insufficient; command and timing chain are
+  not dominant by threshold

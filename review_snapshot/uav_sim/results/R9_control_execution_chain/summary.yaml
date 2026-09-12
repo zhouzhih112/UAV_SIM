@@ -1,0 +1,49 @@
+success: true
+error: null
+evaluation_start_time_s: 8.0
+minimum_pairwise_separation_m: 41.40901422755485
+aircraft:
+  UAV1:
+    samples: 3683
+    tracking_rmse_m: 4.612746843300735
+    tracking_max_m: 7.621962574998277
+    horizontal_rmse_m: 4.5819292697057366
+    horizontal_max_m: 7.569793219386398
+    height_rmse_m: 0.5323134488200338
+    height_max_abs_m: 1.1230317950341302
+    height_mean_signed_m: -0.05598271621958331
+    formation_rmse_m: 0.08701510349309739
+    formation_max_m: 0.3311394775483926
+  UAV2:
+    samples: 3683
+    tracking_rmse_m: 4.614420974805599
+    tracking_max_m: 7.570472403543468
+    horizontal_rmse_m: 4.582235205925186
+    horizontal_max_m: 7.515759019489129
+    height_rmse_m: 0.5440601532051657
+    height_max_abs_m: 1.2177975624956616
+    height_mean_signed_m: -0.047270438271467846
+    formation_rmse_m: 0.10474170767786384
+    formation_max_m: 0.3561361614586958
+  UAV3:
+    samples: 3683
+    tracking_rmse_m: 4.5974494950038975
+    tracking_max_m: 7.497157897614277
+    horizontal_rmse_m: 4.5662521160538025
+    horizontal_max_m: 7.4434053008989425
+    height_rmse_m: 0.5346807194446443
+    height_max_abs_m: 1.165283958399364
+    height_mean_signed_m: -0.055047550130701985
+    formation_rmse_m: 0.08877452298304851
+    formation_max_m: 0.2905788884310081
+  UAV4:
+    samples: 3683
+    tracking_rmse_m: 4.604356957637768
+    tracking_max_m: 7.518892050679556
+    horizontal_rmse_m: 4.573527721230918
+    horizontal_max_m: 7.467304987836986
+    height_rmse_m: 0.5319277925429473
+    height_max_abs_m: 1.137857009269588
+    height_mean_signed_m: -0.05488242937798144
+    formation_rmse_m: 0.04477287438016712
+    formation_max_m: 0.20183063230629156

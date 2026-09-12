@@ -124,6 +124,39 @@ FORMATION_TIMING_COLUMNS = (
     "control_error_z", "atomic_error_x", "atomic_error_y",
     "atomic_error_z",
 )
+CONTROL_EXECUTION_COLUMNS = (
+    "mission_time", "ros_time", "uav_id", "controller_dt_ms",
+    "control_updated", "command_held",
+    "formation_error_control_x", "formation_error_control_y",
+    "formation_error_control_z", "formation_error_control_norm",
+    "tracking_error_x", "tracking_error_y", "tracking_error_z",
+    "tracking_error_norm", "velocity_command_raw_x",
+    "velocity_command_raw_y", "velocity_command_raw_z",
+    "velocity_command_raw_norm", "velocity_command_x",
+    "velocity_command_y", "velocity_command_z", "velocity_command_norm",
+    "actual_velocity_x", "actual_velocity_y", "actual_velocity_z",
+    "actual_velocity_norm", "actual_speed", "desired_speed", "speed_error",
+    "desired_heading_raw", "desired_heading_wrapped", "actual_heading",
+    "heading_error_raw", "heading_error_wrapped",
+    "heading_error_after_deadband", "bank_actual",
+    "bank_command_raw", "bank_command_after_angle_limit",
+    "bank_command_after_rate_limit", "bank_angle_limit_active",
+    "bank_rate_limit_active", "bank_command_delta_raw",
+    "bank_command_delta_limited", "roll_command", "pitch_command",
+    "yaw_command", "roll_actual", "pitch_actual", "yaw_actual",
+    "roll_tracking_error", "pitch_tracking_error", "p_actual", "q_actual",
+    "r_actual", "desired_gamma", "actual_gamma", "alpha_command",
+    "alpha_actual", "altitude", "thrust_raw", "thrust_limited",
+    "derivative_raw_x", "derivative_raw_y", "derivative_filtered_x",
+    "derivative_filtered_y", "derivative_term_x", "derivative_term_y",
+    "derivative_dt_ms", "state_age_ms",
+)
+SETPOINT_TIMING_COLUMNS = (
+    "uav_id", "controller_tick_time", "setpoint_publish_time",
+    "setpoint_interval_ms", "controller_to_publish_delay_ms",
+    "setpoint_sequence", "setpoint_reused", "roll_cmd", "pitch_cmd",
+    "yaw_cmd", "thrust_cmd", "controller_dt_ms",
+)
 
 
 class AtomicStateSnapshot:
@@ -280,6 +313,13 @@ class ResilientTrajectoryController:
         self.network_timing_rows = []
         self.reference_timing_rows = []
         self.formation_timing_rows = []
+        self.r9_diagnostics_enabled = bool(rospy.get_param(
+            "~r9_diagnostics_enabled", False))
+        self.control_execution_rows = []
+        self.setpoint_timing_rows = []
+        self.r9_setpoint_sequences = [0] * len(UAV_NAMES)
+        self.r9_last_setpoint_publish_times = [None] * len(UAV_NAMES)
+        self.r9_last_control_execution = [None] * len(UAV_NAMES)
         self.timing_rows_lock = threading.Lock()
         raw_timing_output_dir = rospy.get_param("~timing_output_dir", "")
         self.timing_output_dir = (
@@ -298,6 +338,7 @@ class ResilientTrajectoryController:
         self.last_used_network_source_keys = {}
         self.network_world_offsets = {}
         self.last_bank_commands = [None] * len(UAV_NAMES)
+        self.last_bank_limit_diagnostics = [None] * len(UAV_NAMES)
         self.last_update_monotonic = [None] * len(UAV_NAMES)
         # Frequency synchronization fix: retain a bounded window of measured
         # ROS-time periods for the shared controller timer and every MAVROS
@@ -380,6 +421,7 @@ class ResilientTrajectoryController:
         self.filtered_velocity_error_derivatives = [
             (0.0, 0.0, 0.0) for _ in UAV_NAMES
         ]
+        self.last_velocity_derivative_diagnostics = [None] * len(UAV_NAMES)
         self.last_velocity_derivative_times = [None] * len(UAV_NAMES)
         self.altitude_error_integrals = [0.0] * len(UAV_NAMES)
         self.last_altitude_integral_times = [None] * len(UAV_NAMES)
@@ -1115,7 +1157,14 @@ class ResilientTrajectoryController:
                 self.handoff_references = [None] * len(UAV_NAMES)
                 self.handoff_poses = [None] * len(UAV_NAMES)
                 self.last_bank_commands = [None] * len(UAV_NAMES)
+                self.last_bank_limit_diagnostics = [None] * len(UAV_NAMES)
                 self.last_control_targets = [None] * len(UAV_NAMES)
+                self.r9_setpoint_sequences = [0] * len(UAV_NAMES)
+                self.r9_last_setpoint_publish_times = [None] * len(UAV_NAMES)
+                self.r9_last_control_execution = [None] * len(UAV_NAMES)
+                with self.timing_rows_lock:
+                    self.control_execution_rows = []
+                    self.setpoint_timing_rows = []
                 with self.state_lock:
                     self.last_used_snapshot_sequences = list(
                         self.state_snapshot_sequences)
@@ -1291,6 +1340,10 @@ class ResilientTrajectoryController:
                 self.handoff_references = [None] * len(UAV_NAMES)
                 self.handoff_poses = [copy.deepcopy(pose) for pose in self.local_poses]
                 self.last_bank_commands = [None] * len(UAV_NAMES)
+                self.last_bank_limit_diagnostics = [None] * len(UAV_NAMES)
+                self.r9_setpoint_sequences = [0] * len(UAV_NAMES)
+                self.r9_last_setpoint_publish_times = [None] * len(UAV_NAMES)
+                self.r9_last_control_execution = [None] * len(UAV_NAMES)
                 self.altitude_error_integrals = [0.0] * len(UAV_NAMES)
                 self.last_altitude_integral_times = [None] * len(UAV_NAMES)
                 self.reference_kinematics = [None] * len(UAV_NAMES)
@@ -1935,7 +1988,9 @@ class ResilientTrajectoryController:
 
     def _limit_bank_command(self, index, requested_bank, reference_bank):
         """Rate-limit the guidance bank without filtering actuator faults."""
-        requested_bank = clamp(requested_bank, -self.bank_limit, self.bank_limit)
+        requested_raw = float(requested_bank)
+        angle_limited = clamp(
+            requested_raw, -self.bank_limit, self.bank_limit)
         with self.lock:
             previous = self.last_bank_commands[index]
             if previous is None:
@@ -1946,11 +2001,22 @@ class ResilientTrajectoryController:
                 )
             maximum_step = self.bank_rate_limit / self.update_rate
             command = previous + clamp(
-                requested_bank - previous,
+                angle_limited - previous,
                 -maximum_step,
                 maximum_step,
             )
             self.last_bank_commands[index] = command
+            self.last_bank_limit_diagnostics[index] = {
+                "requested_raw": requested_raw,
+                "after_angle_limit": angle_limited,
+                "after_rate_limit": command,
+                "angle_limit_active": abs(requested_raw - angle_limited) > 1.0e-12,
+                "rate_limit_active": abs(angle_limited - previous) > maximum_step + 1.0e-12,
+                "delta_raw": requested_raw - previous,
+                "delta_limited": command - previous,
+                "previous": previous,
+                "maximum_step": maximum_step,
+            }
         return command
 
     def _velocity_derivative_damping(
@@ -1998,6 +2064,12 @@ class ResilientTrajectoryController:
                 self.filtered_velocity_error_derivatives[index] = (
                     0.0, 0.0, 0.0
                 )
+                self.last_velocity_derivative_diagnostics[index] = {
+                    "raw": (0.0, 0.0, 0.0),
+                    "filtered": (0.0, 0.0, 0.0),
+                    "dt": float("nan"),
+                    "term": (0.0, 0.0, 0.0),
+                }
                 return (0.0, 0.0, 0.0)
 
             dt = float(sim_time) - float(previous_time)
@@ -2008,6 +2080,12 @@ class ResilientTrajectoryController:
                 self.filtered_velocity_error_derivatives[index] = (
                     0.0, 0.0, 0.0
                 )
+                self.last_velocity_derivative_diagnostics[index] = {
+                    "raw": (0.0, 0.0, 0.0),
+                    "filtered": (0.0, 0.0, 0.0),
+                    "dt": dt,
+                    "term": (0.0, 0.0, 0.0),
+                }
                 return (0.0, 0.0, 0.0)
 
             limit = max(0.0, self.velocity_derivative_limit)
@@ -2037,13 +2115,16 @@ class ResilientTrajectoryController:
             self.filtered_velocity_error_derivatives[index] = filtered
 
         kd = self.velocity_derivative_gain
+        derivative_term = (kd * filtered[0], kd * filtered[1], 0.0)
+        self.last_velocity_derivative_diagnostics[index] = {
+            "raw": raw_derivative,
+            "filtered": filtered,
+            "dt": dt,
+            "term": derivative_term,
+        }
 
         # Only horizontal x/y damping for now.
-        return (
-            kd * filtered[0],
-            kd * filtered[1],
-            0.0,
-        )
+        return derivative_term
 
     def _dt_speed_results(
         self, sim_time, references, actual_positions, actual_velocities, poses
@@ -2118,6 +2199,8 @@ class ResilientTrajectoryController:
         dt_speed_result=None,
         velocity_source_stamp=None,
         velocity_receive_stamp=None,
+        control_error_vector=None,
+        controller_dt_ms=float("nan"),
     ):
         reference_position = self._reference_position(reference)
         reference_velocity = self._kinematic_vector(
@@ -2192,6 +2275,11 @@ class ResilientTrajectoryController:
                 formation_scale=formation_scale,
             )
 
+            # Preserve the controller's unmodified cooperative output for
+            # R9 diagnostics.  This is a copy only; the control path below
+            # continues to use the existing tuple and limiter sequence.
+            velocity_command_raw = tuple(velocity_command)
+
             # Additional filtered derivative damping.
             #
             # Existing controller:
@@ -2227,6 +2315,9 @@ class ResilientTrajectoryController:
                 velocity_command[1] *= scale
 
             velocity_command = tuple(velocity_command)
+
+        if mode == MODE_FEEDFORWARD:
+            velocity_command_raw = tuple(velocity_command)
 
         height_error = actual_position[2] - reference_position[2]
         performance_boost_active = (
@@ -2290,6 +2381,10 @@ class ResilientTrajectoryController:
         actual_speed, actual_chi, actual_gamma, actual_roll, actual_alpha = (
             self._actual_angles(pose, actual_velocity)
         )
+        pose_roll_actual, pose_pitch_actual, pose_yaw_actual = euler_from_quaternion((
+            pose.pose.orientation.x, pose.pose.orientation.y,
+            pose.pose.orientation.z, pose.pose.orientation.w,
+        ))
         identification_target = (
             mode == MODE_THRUST_IDENTIFICATION
             and index == self.identification_uav
@@ -2318,10 +2413,12 @@ class ResilientTrajectoryController:
                 angular_rate, angular_acceleration
             )
         )
-        chi_command = wrap_angle(
+        desired_heading_raw = (
             math.atan2(velocity_command[1], velocity_command[0])
             + self.angular_course_feedforward_gain * angular_preview[2]
         )
+        desired_heading_wrapped = wrap_angle(desired_heading_raw)
+        chi_command = desired_heading_wrapped
         gamma_command = clamp(
             math.atan2(
                 velocity_command[2], max(horizontal_command, 1e-6)
@@ -2332,6 +2429,8 @@ class ResilientTrajectoryController:
         )
         if identification_target:
             chi_command = self.identification_heading
+            desired_heading_raw = self.identification_heading
+            desired_heading_wrapped = self.identification_heading
             # Keep the established altitude/gamma loop active. A fixed
             # gamma/alpha trial caused a slow 0.02 rad climb and correctly
             # tripped the altitude safety gate; straight heading and zero
@@ -2361,9 +2460,12 @@ class ResilientTrajectoryController:
             # Fault estimator compensation is disabled in this diagnostic, so
             # u_eff_cmd[0] == u_nom[0]. Preserve the other two channels below.
             thrust_nominal = float(dt_speed_result["u_eff_cmd"][0])
-        heading_error = wrap_angle(chi_command - actual_chi)
+        heading_error_raw = float(desired_heading_wrapped - actual_chi)
+        heading_error_wrapped = wrap_angle(heading_error_raw)
+        heading_error = heading_error_wrapped
         if abs(heading_error) < self.heading_deadband:
             heading_error = 0.0
+        heading_error_after_deadband = heading_error
         attitude_bank_preview = reference["mu"] + angular_preview[0]
         acceleration_bank = coordinated_bank_from_acceleration(
             reference_velocity, reference_acceleration
@@ -2372,9 +2474,11 @@ class ResilientTrajectoryController:
             (1.0 - self.acceleration_bank_blend) * attitude_bank_preview
             + self.acceleration_bank_blend * acceleration_bank
         )
+        bank_command_raw = (
+            bank_feedforward + self.heading_to_bank_gain * heading_error)
         bank_nominal = self._limit_bank_command(
             index,
-            bank_feedforward + self.heading_to_bank_gain * heading_error,
+            bank_command_raw,
             bank_feedforward,
         )
         alpha_nominal = clamp(
@@ -2792,6 +2896,102 @@ class ResilientTrajectoryController:
         # without invoking any controller computation.
         self.last_control_targets[index] = copy.deepcopy(target)
         self.setpoint_publishers[index].publish(target)
+        self._record_r9_setpoint_timing(
+            index, now.to_sec(), target, controller_dt_ms, reused=False)
+        bank_diag = self.last_bank_limit_diagnostics[index] or {
+            "requested_raw": float("nan"),
+            "after_angle_limit": float("nan"),
+            "after_rate_limit": float("nan"),
+            "angle_limit_active": False,
+            "rate_limit_active": False,
+            "delta_raw": float("nan"),
+            "delta_limited": float("nan"),
+        }
+        derivative_diag = self.last_velocity_derivative_diagnostics[index] or {
+            "raw": (float("nan"),) * 3,
+            "filtered": (float("nan"),) * 3,
+            "dt": float("nan"),
+            "term": (float("nan"),) * 3,
+        }
+        formation_vector = tuple(control_error_vector or (0.0, 0.0, 0.0))
+        tracking_vector = tuple(
+            float(actual_position[axis]) - float(reference_position[axis])
+            for axis in range(3)
+        )
+        raw_velocity_norm = math.sqrt(sum(
+            float(value) * float(value) for value in velocity_command_raw))
+        final_velocity_norm = math.sqrt(sum(
+            float(value) * float(value) for value in velocity_command))
+        actual_velocity_norm = math.sqrt(sum(
+            float(value) * float(value) for value in actual_velocity))
+        state_age_ms = (
+            1000.0 * max(0.0, now.to_sec() - velocity_source_stamp.to_sec())
+            if velocity_source_stamp is not None else float("nan")
+        )
+        self._record_r9_control_execution({
+            "mission_time": float(sim_time), "ros_time": now.to_sec(),
+            "uav_id": index + 1, "controller_dt_ms": float(controller_dt_ms),
+            "control_updated": 1, "command_held": 0,
+            "formation_error_control_x": formation_vector[0],
+            "formation_error_control_y": formation_vector[1],
+            "formation_error_control_z": formation_vector[2],
+            "formation_error_control_norm": math.sqrt(sum(
+                value * value for value in formation_vector)),
+            "tracking_error_x": tracking_vector[0],
+            "tracking_error_y": tracking_vector[1],
+            "tracking_error_z": tracking_vector[2],
+            "tracking_error_norm": math.sqrt(sum(
+                value * value for value in tracking_vector)),
+            "velocity_command_raw_x": velocity_command_raw[0],
+            "velocity_command_raw_y": velocity_command_raw[1],
+            "velocity_command_raw_z": velocity_command_raw[2],
+            "velocity_command_raw_norm": raw_velocity_norm,
+            "velocity_command_x": velocity_command[0],
+            "velocity_command_y": velocity_command[1],
+            "velocity_command_z": velocity_command[2],
+            "velocity_command_norm": final_velocity_norm,
+            "actual_velocity_x": actual_velocity[0],
+            "actual_velocity_y": actual_velocity[1],
+            "actual_velocity_z": actual_velocity[2],
+            "actual_velocity_norm": actual_velocity_norm,
+            "actual_speed": actual_speed, "desired_speed": speed_command,
+            "speed_error": actual_speed - speed_command,
+            "desired_heading_raw": desired_heading_raw,
+            "desired_heading_wrapped": desired_heading_wrapped,
+            "actual_heading": actual_chi,
+            "heading_error_raw": heading_error_raw,
+            "heading_error_wrapped": heading_error_wrapped,
+            "heading_error_after_deadband": heading_error_after_deadband,
+            "bank_actual": -pose_roll_actual,
+            "bank_command_raw": bank_diag["requested_raw"],
+            "bank_command_after_angle_limit": bank_diag["after_angle_limit"],
+            "bank_command_after_rate_limit": bank_diag["after_rate_limit"],
+            "bank_angle_limit_active": 1 if bank_diag["angle_limit_active"] else 0,
+            "bank_rate_limit_active": 1 if bank_diag["rate_limit_active"] else 0,
+            "bank_command_delta_raw": bank_diag["delta_raw"],
+            "bank_command_delta_limited": bank_diag["delta_limited"],
+            "roll_command": roll, "pitch_command": pitch,
+            "yaw_command": yaw, "roll_actual": pose_roll_actual,
+            "pitch_actual": pose_pitch_actual, "yaw_actual": pose_yaw_actual,
+            "roll_tracking_error": wrap_angle(roll - pose_roll_actual),
+            "pitch_tracking_error": wrap_angle(pitch - pose_pitch_actual),
+            "p_actual": self.body_rates[index][0],
+            "q_actual": self.body_rates[index][1],
+            "r_actual": self.body_rates[index][2],
+            "desired_gamma": gamma_command, "actual_gamma": actual_gamma,
+            "alpha_command": applied_alpha, "alpha_actual": actual_alpha,
+            "altitude": actual_position[2], "thrust_raw": adapter_thrust,
+            "thrust_limited": target.thrust,
+            "derivative_raw_x": derivative_diag["raw"][0],
+            "derivative_raw_y": derivative_diag["raw"][1],
+            "derivative_filtered_x": derivative_diag["filtered"][0],
+            "derivative_filtered_y": derivative_diag["filtered"][1],
+            "derivative_term_x": derivative_diag["term"][0],
+            "derivative_term_y": derivative_diag["term"][1],
+            "derivative_dt_ms": 1000.0 * derivative_diag["dt"]
+            if math.isfinite(derivative_diag["dt"]) else float("nan"),
+            "state_age_ms": state_age_ms,
+        })
         self.formal_command_diagnostic_publishers[index].publish(
             Float64MultiArray(data=[
                 now.to_sec(), 1.0 if self.experiment_active else 0.0,
@@ -3134,7 +3334,72 @@ class ResilientTrajectoryController:
                 )
             )
 
-    def _hold_last_commands(self, now):
+    def _record_r9_setpoint_timing(self, index, controller_tick_time,
+                                   target, controller_dt_ms, reused):
+        """Buffer publication timing; never write or flush in the timer."""
+        if not self.r9_diagnostics_enabled:
+            return
+        publish_time = rospy.Time.now().to_sec()
+        previous = self.r9_last_setpoint_publish_times[index]
+        interval_ms = (
+            1000.0 * (publish_time - previous)
+            if previous is not None else float("nan")
+        )
+        sequence = self.r9_setpoint_sequences[index]
+        self.r9_setpoint_sequences[index] += 1
+        self.r9_last_setpoint_publish_times[index] = publish_time
+        roll_cmd, pitch_cmd, yaw_cmd = euler_from_quaternion((
+            target.orientation.x, target.orientation.y,
+            target.orientation.z, target.orientation.w,
+        ))
+        row = [
+            index + 1, float(controller_tick_time), publish_time, interval_ms,
+            1000.0 * (publish_time - float(controller_tick_time)), sequence,
+            1 if reused else 0, float(roll_cmd), float(pitch_cmd),
+            float(yaw_cmd),
+            float(target.thrust), float(controller_dt_ms),
+        ]
+        with self.timing_rows_lock:
+            self.setpoint_timing_rows.append(row)
+            if len(self.setpoint_timing_rows) > 100000:
+                del self.setpoint_timing_rows[:-100000]
+
+    def _record_r9_control_execution(self, values):
+        """Buffer one complete control-chain row and remember its command."""
+        if not self.r9_diagnostics_enabled:
+            return
+        index = int(values["uav_id"]) - 1
+        row = [values.get(name, "") for name in CONTROL_EXECUTION_COLUMNS]
+        with self.timing_rows_lock:
+            self.control_execution_rows.append(row)
+            if len(self.control_execution_rows) > 100000:
+                del self.control_execution_rows[:-100000]
+        self.r9_last_control_execution[index] = dict(values)
+
+    def _record_r9_control_hold(self, index, now, sim_time,
+                                controller_dt_ms, target):
+        """Record a republished command without changing its control value."""
+        if not self.r9_diagnostics_enabled:
+            return
+        previous = self.r9_last_control_execution[index]
+        if previous is None:
+            values = {name: float("nan") for name in CONTROL_EXECUTION_COLUMNS}
+            values.update({
+                "mission_time": float(sim_time), "ros_time": now.to_sec(),
+                "uav_id": index + 1, "controller_dt_ms": controller_dt_ms,
+                "control_updated": 0, "command_held": 1,
+            })
+        else:
+            values = dict(previous)
+            values.update({
+                "mission_time": float(sim_time), "ros_time": now.to_sec(),
+                "controller_dt_ms": controller_dt_ms,
+                "control_updated": 0, "command_held": 1,
+            })
+        self._record_r9_control_execution(values)
+
+    def _hold_last_commands(self, now, controller_dt_ms=float("nan"),
+                            sim_time=0.0):
         """Publish the previous command without recomputing from old state."""
         with self.lock:
             commands = [copy.deepcopy(value) for value in self.last_control_targets]
@@ -3144,6 +3409,10 @@ class ResilientTrajectoryController:
                 continue
             command.header.stamp = now
             self.setpoint_publishers[index].publish(command)
+            self._record_r9_setpoint_timing(
+                index, now.to_sec(), command, controller_dt_ms, reused=True)
+            self._record_r9_control_hold(
+                index, now, sim_time, controller_dt_ms, command)
 
     def _append_timing_row(self, index, now, snapshot, snapshot_generated,
                            control_updated, skip_no_new_state,
@@ -3278,6 +3547,8 @@ class ResilientTrajectoryController:
                 network_rows = list(self.network_timing_rows)
                 reference_rows = list(self.reference_timing_rows)
                 formation_rows = list(self.formation_timing_rows)
+                control_execution_rows = list(self.control_execution_rows)
+                setpoint_timing_rows = list(self.setpoint_timing_rows)
             with open(path, "w", newline="", encoding="utf-8") as stream:
                 writer = csv.writer(stream)
                 writer.writerow(STATE_CHAIN_TIMING_COLUMNS)
@@ -3296,6 +3567,19 @@ class ResilientTrajectoryController:
                     writer = csv.writer(stream)
                     writer.writerow(columns)
                     writer.writerows(diagnostic_rows)
+            if self.r9_diagnostics_enabled:
+                for filename, columns, diagnostic_rows in (
+                        ("control_execution_diagnostics.csv",
+                         CONTROL_EXECUTION_COLUMNS, control_execution_rows),
+                        ("setpoint_timing_diagnostics.csv",
+                         SETPOINT_TIMING_COLUMNS, setpoint_timing_rows)):
+                    diagnostic_path = os.path.join(
+                        self.timing_output_dir, filename)
+                    with open(diagnostic_path, "w", newline="",
+                              encoding="utf-8") as stream:
+                        writer = csv.writer(stream)
+                        writer.writerow(columns)
+                        writer.writerows(diagnostic_rows)
             rospy.loginfo("State-chain timing CSV written: %s (%d rows)",
                           path, len(rows))
         except Exception as error:  # pragma: no cover - shutdown diagnostics
@@ -3313,8 +3597,11 @@ class ResilientTrajectoryController:
             # control clock in simulation time.  The actual control law keeps
             # its strict configured dt; these samples are diagnostic only.
             now_seconds = now.to_sec()
+            controller_dt_ms = float("nan")
             if (self.last_controller_ros_time is not None
                     and now_seconds > self.last_controller_ros_time):
+                controller_dt_ms = 1000.0 * (
+                    now_seconds - self.last_controller_ros_time)
                 self.controller_period_samples.append(
                     now_seconds - self.last_controller_ros_time)
                 del self.controller_period_samples[:-250]
@@ -3384,7 +3671,7 @@ class ResilientTrajectoryController:
                         bool(new_flags[index]), False, True)
             self._publish_snapshot_diagnostics(
                 now, snapshots, new_flags, control_updated=False)
-            self._hold_last_commands(now)
+            self._hold_last_commands(now, controller_dt_ms, sim_time)
             return
 
         self._append_reference_timing_row(
@@ -3570,6 +3857,8 @@ class ResilientTrajectoryController:
                 dt_speed_results[receiver],
                 velocities[receiver].header.stamp,
                 velocity_receive_stamps[receiver],
+                control_error_vector=control_error_vector,
+                controller_dt_ms=controller_dt_ms,
             )
 
             completed = time.perf_counter()
