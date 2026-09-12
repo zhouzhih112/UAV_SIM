@@ -26,6 +26,8 @@ RAW_COLUMNS = (
     "uav_id", "mavros_msg_seq", "mavros_source_stamp",
     "mavros_receive_ros_time", "mavros_receive_wall_time",
     "source_interarrival_ms", "receive_interarrival_ms", "seq_gap",
+    "mavros_x", "mavros_y", "mavros_z",
+    "mavros_vx", "mavros_vy", "mavros_vz",
 )
 SYSTEM_COLUMNS = (
     "ros_time", "wall_time", "load1", "load5", "load15",
@@ -116,6 +118,12 @@ class IngressPipelineRecorder:
         self.raw_rows.append([
             index + 1, seq, source, receive_ros, receive_wall,
             source_dt, receive_dt, seq_gap,
+            message.pose.pose.position.x,
+            message.pose.pose.position.y,
+            message.pose.pose.position.z,
+            message.twist.twist.linear.x,
+            message.twist.twist.linear.y,
+            message.twist.twist.linear.z,
         ])
         if len(self.raw_rows) > self.max_rows:
             del self.raw_rows[:-self.max_rows]
