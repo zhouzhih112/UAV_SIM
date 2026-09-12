@@ -241,6 +241,20 @@ R14_VELOCITY_COMMAND_COLUMNS = (
     "formation_scale", "position_gain", "formation_gain", "velocity_gain",
     "control_updated", "command_held",
 )
+R15_COMMAND_SLEW_COLUMNS = (
+    "mission_time", "ros_time", "uav_id", "controller_dt_ms",
+    "formation_error_norm", "formation_error_x", "formation_error_y",
+    "formation_error_z", "velocity_command_raw_x",
+    "velocity_command_raw_y", "velocity_command_raw_z",
+    "velocity_command_out_x", "velocity_command_out_y",
+    "velocity_command_out_z", "velocity_command_delta_norm",
+    "velocity_command_slew_active", "velocity_command_slew_scale",
+    "velocity_command_slew_limit", "desired_heading",
+    "bank_command_raw", "bank_command_limited", "bank_actual",
+    "actual_speed", "speed_reference", "heading_error",
+    "actual_gamma", "desired_gamma", "roll_tracking_error",
+    "pitch_tracking_error", "control_updated", "command_held",
+)
 
 # R10 formation-error provenance: per-edge forensic decomposition.  Rows are
 # buffered in memory and flushed once at shutdown (never from the 50 Hz
@@ -622,6 +636,9 @@ class ResilientTrajectoryController:
         self.r14_velocity_command_diagnostics_enabled = bool(rospy.get_param(
             "~r14_velocity_command_diagnostics_enabled", False))
         self.r14_velocity_command_rows = []
+        self.r15_command_slew_diagnostics_enabled = bool(rospy.get_param(
+            "~r15_command_slew_diagnostics_enabled", False))
+        self.r15_command_slew_rows = []
         self.r9_setpoint_sequences = [0] * len(UAV_NAMES)
         self.r9_last_setpoint_publish_times = [None] * len(UAV_NAMES)
         self.r9_last_control_execution = [None] * len(UAV_NAMES)
@@ -810,6 +827,12 @@ class ResilientTrajectoryController:
             rospy.get_param("~vertical_integral_correction_limit", 0.50)
         )
         self.formation_gain = float(rospy.get_param("~formation_gain", 0.30))
+        self.velocity_command_slew_limit = float(rospy.get_param(
+            "~velocity_command_slew_limit", 0.0))
+        if self.velocity_command_slew_limit < 0.0:
+            raise ValueError("velocity_command_slew_limit must be non-negative")
+        self.last_velocity_command_slew = [None] * len(UAV_NAMES)
+        self.last_velocity_command_slew_time = [None] * len(UAV_NAMES)
         self.minimum_speed = float(rospy.get_param("~minimum_speed", 14.0))
         self.maximum_speed = float(rospy.get_param("~maximum_speed", 27.0))
         self.thrust_speed_gain = float(
@@ -1527,6 +1550,8 @@ class ResilientTrajectoryController:
                 self.handoff_poses = [None] * len(UAV_NAMES)
                 self.last_bank_commands = [None] * len(UAV_NAMES)
                 self.last_bank_limit_diagnostics = [None] * len(UAV_NAMES)
+                self.last_velocity_command_slew = [None] * len(UAV_NAMES)
+                self.last_velocity_command_slew_time = [None] * len(UAV_NAMES)
                 self.last_control_targets = [None] * len(UAV_NAMES)
                 self.r9_setpoint_sequences = [0] * len(UAV_NAMES)
                 self.r9_last_setpoint_publish_times = [None] * len(UAV_NAMES)
@@ -1536,6 +1561,7 @@ class ResilientTrajectoryController:
                     self.setpoint_timing_rows = []
                     self.r13_control_chain_rows = []
                     self.r14_velocity_command_rows = []
+                    self.r15_command_slew_rows = []
                 if self.r10_diagnostics_enabled:
                     with self.timing_rows_lock:
                         self.formation_edge_rows = []
@@ -1598,6 +1624,8 @@ class ResilientTrajectoryController:
         with self.lock:
             if active and not self.experiment_active:
                 self.reference_pending_groups.clear()
+                self.last_velocity_command_slew = [None] * len(UAV_NAMES)
+                self.last_velocity_command_slew_time = [None] * len(UAV_NAMES)
                 self.dt_last_reference_speed = [None] * len(UAV_NAMES)
                 self.dt_last_reference_time = [None] * len(UAV_NAMES)
                 self.dt_reference_speed_derivative = [0.0] * len(UAV_NAMES)
@@ -1738,6 +1766,8 @@ class ResilientTrajectoryController:
                 self.handoff_poses = [copy.deepcopy(pose) for pose in self.local_poses]
                 self.last_bank_commands = [None] * len(UAV_NAMES)
                 self.last_bank_limit_diagnostics = [None] * len(UAV_NAMES)
+                self.last_velocity_command_slew = [None] * len(UAV_NAMES)
+                self.last_velocity_command_slew_time = [None] * len(UAV_NAMES)
                 self.r9_setpoint_sequences = [0] * len(UAV_NAMES)
                 self.r9_last_setpoint_publish_times = [None] * len(UAV_NAMES)
                 self.r9_last_control_execution = [None] * len(UAV_NAMES)
@@ -2714,6 +2744,56 @@ class ResilientTrajectoryController:
         # Only horizontal x/y damping for now.
         return derivative_term
 
+    def _apply_velocity_command_slew(self, index, command, sim_time,
+                                     controller_dt_ms):
+        """Limit the norm of command changes without changing command math.
+
+        A zero limit disables the opt-in R15 mechanism.  The first valid
+        command seeds the previous value so no artificial ramp is introduced.
+        """
+        command = tuple(float(value) for value in command)
+        limit = float(self.velocity_command_slew_limit)
+        if limit <= 0.0:
+            self.last_velocity_command_slew[index] = None
+            self.last_velocity_command_slew_time[index] = None
+            return command, {
+                "delta_norm": 0.0, "active": False, "scale": 1.0,
+                "limit": limit,
+            }
+
+        dt = float(controller_dt_ms) / 1000.0
+        previous_time = self.last_velocity_command_slew_time[index]
+        if not (0.005 <= dt <= 0.05):
+            if previous_time is not None:
+                candidate = float(sim_time) - float(previous_time)
+                if 0.005 <= candidate <= 0.05:
+                    dt = candidate
+                else:
+                    dt = 0.02
+            else:
+                dt = 0.02
+
+        previous = self.last_velocity_command_slew[index]
+        self.last_velocity_command_slew_time[index] = float(sim_time)
+        if previous is None:
+            self.last_velocity_command_slew[index] = command
+            return command, {
+                "delta_norm": 0.0, "active": False, "scale": 1.0,
+                "limit": limit,
+            }
+
+        delta = tuple(current - old for current, old in zip(command, previous))
+        delta_norm = math.sqrt(sum(value * value for value in delta))
+        delta_max = limit * dt
+        scale = min(1.0, delta_max / delta_norm) if delta_norm > 1.0e-12 else 1.0
+        limited_delta = tuple(value * scale for value in delta)
+        output = tuple(old + value for old, value in zip(previous, limited_delta))
+        self.last_velocity_command_slew[index] = output
+        return output, {
+            "delta_norm": delta_norm, "active": scale < 1.0 - 1.0e-12,
+            "scale": scale, "limit": limit,
+        }
+
     def _dt_speed_results(
         self, sim_time, references, actual_positions, actual_velocities, poses
     ):
@@ -2835,7 +2915,8 @@ class ResilientTrajectoryController:
         # R14 command-term audit.  These are the exact feedback terms used by
         # cooperative_velocity_command before its horizontal speed limiter;
         # they are diagnostic-only and never fed back into the controller.
-        if self.r14_velocity_command_diagnostics_enabled:
+        if (self.r14_velocity_command_diagnostics_enabled
+                or self.r15_command_slew_diagnostics_enabled):
             r14_tracking_error = tuple(
                 float(actual_position[axis]) - float(reference_position[axis])
                 for axis in range(3)
@@ -2846,22 +2927,27 @@ class ResilientTrajectoryController:
                 float(actual_velocity[axis]) - float(guidance_velocity[axis])
                 for axis in range(3)
             )
-            r14_tracking_term = tuple(
-                -gain * error for gain, error in zip(
-                    (self.position_gain, self.position_gain,
-                     self.vertical_position_gain), r14_tracking_error)
-            )
-            r14_formation_term = tuple(
-                -gain * self.formation_gain * formation_scale * error
-                for gain, error in zip(
-                    (self.position_gain, self.position_gain,
-                     self.vertical_position_gain), r14_formation_error)
-            )
-            r14_velocity_term = tuple(
-                -gain * error for gain, error in zip(
-                    (self.velocity_gain, self.velocity_gain,
-                     self.vertical_velocity_gain), r14_velocity_error)
-            )
+            if self.r14_velocity_command_diagnostics_enabled:
+                r14_tracking_term = tuple(
+                    -gain * error for gain, error in zip(
+                        (self.position_gain, self.position_gain,
+                         self.vertical_position_gain), r14_tracking_error)
+                )
+                r14_formation_term = tuple(
+                    -gain * self.formation_gain * formation_scale * error
+                    for gain, error in zip(
+                        (self.position_gain, self.position_gain,
+                         self.vertical_position_gain), r14_formation_error)
+                )
+                r14_velocity_term = tuple(
+                    -gain * error for gain, error in zip(
+                        (self.velocity_gain, self.velocity_gain,
+                         self.vertical_velocity_gain), r14_velocity_error)
+                )
+            else:
+                r14_tracking_term = (float("nan"),) * 3
+                r14_formation_term = (float("nan"),) * 3
+                r14_velocity_term = (float("nan"),) * 3
         else:
             r14_formation_error = (float("nan"),) * 3
             r14_velocity_error = (float("nan"),) * 3
@@ -3005,6 +3091,9 @@ class ResilientTrajectoryController:
         velocity_command = list(velocity_command)
         velocity_command[2] -= integral_correction
         velocity_command = tuple(velocity_command)
+        velocity_command_raw_r15 = velocity_command
+        velocity_command, r15_slew_diag = self._apply_velocity_command_slew(
+            index, velocity_command, sim_time, controller_dt_ms)
 
         actual_speed, actual_chi, actual_gamma, actual_roll, actual_alpha = (
             self._actual_angles(pose, actual_velocity)
@@ -3659,6 +3748,16 @@ class ResilientTrajectoryController:
             "velocity_command_limited_x": velocity_command[0],
             "velocity_command_limited_y": velocity_command[1],
             "velocity_command_limited_z": velocity_command[2],
+            "velocity_command_out_x": velocity_command[0],
+            "velocity_command_out_y": velocity_command[1],
+            "velocity_command_out_z": velocity_command[2],
+            "velocity_command_delta_norm": r15_slew_diag["delta_norm"],
+            "velocity_command_slew_active": 1 if r15_slew_diag["active"] else 0,
+            "velocity_command_slew_scale": r15_slew_diag["scale"],
+            "velocity_command_slew_limit": r15_slew_diag["limit"],
+            "velocity_command_raw_r15_x": velocity_command_raw_r15[0],
+            "velocity_command_raw_r15_y": velocity_command_raw_r15[1],
+            "velocity_command_raw_r15_z": velocity_command_raw_r15[2],
             "desired_heading": desired_heading_wrapped,
             "bank_command_limited": bank_diag["after_rate_limit"],
             "bank_actual": -pose_roll_actual,
@@ -3675,6 +3774,7 @@ class ResilientTrajectoryController:
         self._record_r9_control_execution(control_values)
         self._record_r13_control_chain(control_values)
         self._record_r14_velocity_command(control_values)
+        self._record_r15_command_slew(control_values)
         self.formal_command_diagnostic_publishers[index].publish(
             Float64MultiArray(data=[
                 now.to_sec(), 1.0 if self.experiment_active else 0.0,
@@ -4090,6 +4190,24 @@ class ResilientTrajectoryController:
             self.r14_velocity_command_rows.append(row)
             if len(self.r14_velocity_command_rows) > 100000:
                 del self.r14_velocity_command_rows[:-100000]
+
+    def _record_r15_command_slew(self, values):
+        """Buffer pre/post-slew command signals for the R15 single test."""
+        if not self.r15_command_slew_diagnostics_enabled:
+            return
+        values = dict(values)
+        for axis in ("x", "y", "z"):
+            values["velocity_command_raw_" + axis] = values.get(
+                "velocity_command_raw_r15_" + axis, float("nan"))
+        values["formation_error_norm"] = math.sqrt(sum(
+            float(values.get("formation_error_" + axis, float("nan"))) ** 2
+            for axis in ("x", "y", "z")))
+        row = [values.get(name, float("nan"))
+               for name in R15_COMMAND_SLEW_COLUMNS]
+        with self.timing_rows_lock:
+            self.r15_command_slew_rows.append(row)
+            if len(self.r15_command_slew_rows) > 100000:
+                del self.r15_command_slew_rows[:-100000]
 
     def _record_r9_control_hold(self, index, now, sim_time,
                                 controller_dt_ms, target):
@@ -4947,6 +5065,7 @@ class ResilientTrajectoryController:
                 r11e_ingress_rows = list(self.r11e_ingress_rows)
                 r13_control_chain_rows = list(self.r13_control_chain_rows)
                 r14_velocity_command_rows = list(self.r14_velocity_command_rows)
+                r15_command_slew_rows = list(self.r15_command_slew_rows)
                 r12_coherent_rows = list(self.r12_coherent_rows)
                 r12_compute_rows = list(self.r12_compute_rows)
                 r12_publish_rows = list(self.r12_publish_rows)
@@ -5027,6 +5146,14 @@ class ResilientTrajectoryController:
                     writer = csv.writer(stream)
                     writer.writerow(R14_VELOCITY_COMMAND_COLUMNS)
                     writer.writerows(r14_velocity_command_rows)
+            if self.r15_command_slew_diagnostics_enabled:
+                diagnostic_path = os.path.join(
+                    self.timing_output_dir, "r15_command_slew.csv")
+                with open(diagnostic_path, "w", newline="",
+                          encoding="utf-8") as stream:
+                    writer = csv.writer(stream)
+                    writer.writerow(R15_COMMAND_SLEW_COLUMNS)
+                    writer.writerows(r15_command_slew_rows)
             if self.r10_diagnostics_enabled:
                 for filename, columns, diagnostic_rows in (
                         ("formation_edge_diagnostics.csv",

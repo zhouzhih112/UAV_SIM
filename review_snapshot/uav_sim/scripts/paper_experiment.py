@@ -712,6 +712,10 @@ class PaperExperiment:
                 "~r13_control_chain_diagnostics_enabled", False)),
             "r14_velocity_command_diagnostics_enabled": bool(rospy.get_param(
                 "~r14_velocity_command_diagnostics_enabled", False)),
+            "velocity_command_slew_limit": float(rospy.get_param(
+                "~velocity_command_slew_limit", 0.0)),
+            "r15_command_slew_diagnostics_enabled": bool(rospy.get_param(
+                "~r15_command_slew_diagnostics_enabled", False)),
             "evaluation_start_time_s": self.evaluation_start_time,
             "gazebo_seed": self.seed,
             "started_utc": self.run_started_utc.isoformat(),

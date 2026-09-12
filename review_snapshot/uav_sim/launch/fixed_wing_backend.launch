@@ -38,6 +38,9 @@
   <arg name="acceleration_preview_time" default="0.18" />
   <arg name="r13_control_chain_diagnostics_enabled" default="false" />
   <arg name="r14_velocity_command_diagnostics_enabled" default="false" />
+  <arg name="r15_command_slew_diagnostics_enabled" default="false" />
+  <!-- R15 opt-in command slew limiter. Zero preserves the production path. -->
+  <arg name="velocity_command_slew_limit" default="0.0" />
   <arg name="velocity_gain" default="0.65" />
   <arg name="formation_gain" default="0.30" />
   <arg name="controller_mode" default="2" />
@@ -205,6 +208,8 @@
     <param name="r12_publish_rate" value="$(arg r12_publish_rate)" />
     <param name="r13_control_chain_diagnostics_enabled" value="$(arg r13_control_chain_diagnostics_enabled)" />
     <param name="r14_velocity_command_diagnostics_enabled" value="$(arg r14_velocity_command_diagnostics_enabled)" />
+    <param name="r15_command_slew_diagnostics_enabled" value="$(arg r15_command_slew_diagnostics_enabled)" />
+    <param name="velocity_command_slew_limit" value="$(arg velocity_command_slew_limit)" />
     <param name="timing_output_dir" value="$(arg timing_output_dir)" />
     <param name="r9_diagnostics_enabled" value="$(arg r9_diagnostics_enabled)" />
     <param name="r10_diagnostics_enabled" value="$(arg r10_diagnostics_enabled)" />

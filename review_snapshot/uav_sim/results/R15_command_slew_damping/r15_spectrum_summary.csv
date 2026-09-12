@@ -1,0 +1,9 @@
+test,uav_id,signal,hf_rms_5_25hz
+R15,1,raw_velocity_command,0.0008074854358855438
+R15,1,slew_velocity_command,0.0004082864484506566
+R15,2,raw_velocity_command,0.0007519638140963291
+R15,2,slew_velocity_command,0.0004638715781476903
+R15,3,raw_velocity_command,0.000898453327695957
+R15,3,slew_velocity_command,0.0003795905816308038
+R15,4,raw_velocity_command,0.0008074641879185651
+R15,4,slew_velocity_command,0.00045255873029269143
