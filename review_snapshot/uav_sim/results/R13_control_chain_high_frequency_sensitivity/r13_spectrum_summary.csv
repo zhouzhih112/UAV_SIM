@@ -1,0 +1,85 @@
+test,uav_id,signal,high_frequency_peak_hz,high_frequency_rms
+P80 baseline,1,raw state,nan,nan
+P80 baseline,1,velocity command,nan,nan
+P80 baseline,1,desired heading,nan,nan
+P80 baseline,1,bank raw,nan,nan
+P80 baseline,1,bank limited,nan,nan
+P80 baseline,1,actual bank,nan,nan
+P80 baseline,1,formation error,15.0,0.000931453099163917
+P80 baseline,2,raw state,nan,nan
+P80 baseline,2,velocity command,nan,nan
+P80 baseline,2,desired heading,nan,nan
+P80 baseline,2,bank raw,nan,nan
+P80 baseline,2,bank limited,nan,nan
+P80 baseline,2,actual bank,nan,nan
+P80 baseline,2,formation error,10.0,0.0007977131363761438
+P80 baseline,3,raw state,nan,nan
+P80 baseline,3,velocity command,nan,nan
+P80 baseline,3,desired heading,nan,nan
+P80 baseline,3,bank raw,nan,nan
+P80 baseline,3,bank limited,nan,nan
+P80 baseline,3,actual bank,nan,nan
+P80 baseline,3,formation error,5.0,0.0008936823363202582
+P80 baseline,4,raw state,nan,nan
+P80 baseline,4,velocity command,nan,nan
+P80 baseline,4,desired heading,nan,nan
+P80 baseline,4,bank raw,nan,nan
+P80 baseline,4,bank limited,nan,nan
+P80 baseline,4,actual bank,nan,nan
+P80 baseline,4,formation error,10.0,0.0009177928800548149
+Test A derivative off,1,raw state,10.033333333333333,3.504827372474934e-05
+Test A derivative off,1,velocity command,15.0,0.0009277823874149709
+Test A derivative off,1,desired heading,10.022222222222222,2.5978590641103518e-06
+Test A derivative off,1,bank raw,20.044444444444444,6.275242932541616e-05
+Test A derivative off,1,bank limited,7.144444444444445,4.442469517841851e-05
+Test A derivative off,1,actual bank,5.0,4.049968629246309e-06
+Test A derivative off,1,formation error,5.011111111111111,0.0007559739447219853
+Test A derivative off,2,raw state,10.033333333333333,3.595386759712757e-05
+Test A derivative off,2,velocity command,15.0,0.0008162020036495643
+Test A derivative off,2,desired heading,10.022222222222222,2.5431882117560423e-06
+Test A derivative off,2,bank raw,10.011111111111111,6.288952418089503e-05
+Test A derivative off,2,bank limited,5.155555555555556,4.4680861444549326e-05
+Test A derivative off,2,actual bank,5.155555555555556,3.1809414625409455e-06
+Test A derivative off,2,formation error,20.0,0.0009652811447587491
+Test A derivative off,3,raw state,5.033333333333333,2.977795463076506e-05
+Test A derivative off,3,velocity command,5.0,0.0007431391138688718
+Test A derivative off,3,desired heading,19.977777777777778,2.2722726990746117e-06
+Test A derivative off,3,bank raw,5.366666666666667,5.814876055381824e-05
+Test A derivative off,3,bank limited,5.266666666666667,4.323846616178522e-05
+Test A derivative off,3,actual bank,5.266666666666667,4.281182105743671e-06
+Test A derivative off,3,formation error,20.0,0.0008713060992475049
+Test A derivative off,4,raw state,19.96666666666667,3.2563681462998735e-05
+Test A derivative off,4,velocity command,25.0,0.0008306258506978379
+Test A derivative off,4,desired heading,19.98888888888889,2.3995176697617686e-06
+Test A derivative off,4,bank raw,19.977777777777778,5.816125159076666e-05
+Test A derivative off,4,bank limited,5.077777777777778,4.156986918093948e-05
+Test A derivative off,4,actual bank,20.8,4.9517804326787545e-06
+Test A derivative off,4,formation error,20.0,0.0007698805459683421
+Test B preview off,1,raw state,5.0,3.0102343752511842e-05
+Test B preview off,1,velocity command,5.0,0.0007143912635361538
+Test B preview off,1,desired heading,20.011111111111113,1.9243386790279806e-06
+Test B preview off,1,bank raw,19.98888888888889,5.737955660973163e-05
+Test B preview off,1,bank limited,5.288888888888889,4.2201682421598015e-05
+Test B preview off,1,actual bank,5.288888888888889,3.328011186929416e-06
+Test B preview off,1,formation error,10.0,0.0007166916874233956
+Test B preview off,2,raw state,19.96666666666667,3.2264804191694175e-05
+Test B preview off,2,velocity command,25.0,0.0008854569364865043
+Test B preview off,2,desired heading,20.011111111111113,2.3715792185872476e-06
+Test B preview off,2,bank raw,20.011111111111113,6.589052326697545e-05
+Test B preview off,2,bank limited,20.011111111111113,4.5505466921725885e-05
+Test B preview off,2,actual bank,5.222222222222222,3.1313831040744956e-06
+Test B preview off,2,formation error,20.0,0.0007159679125391787
+Test B preview off,3,raw state,5.033333333333333,2.9553268344032236e-05
+Test B preview off,3,velocity command,5.0,0.0007388842306770277
+Test B preview off,3,desired heading,20.022222222222222,1.9394080954473124e-06
+Test B preview off,3,bank raw,20.011111111111113,5.7832091272146014e-05
+Test B preview off,3,bank limited,5.344444444444445,4.164546229006013e-05
+Test B preview off,3,actual bank,6.1000000000000005,2.8005587687709125e-06
+Test B preview off,3,formation error,20.0,0.0008586893906442365
+Test B preview off,4,raw state,19.96666666666667,3.2698470468775914e-05
+Test B preview off,4,velocity command,25.0,0.0007454978310075694
+Test B preview off,4,desired heading,20.011111111111113,2.1822542496754425e-06
+Test B preview off,4,bank raw,19.98888888888889,6.259038327536183e-05
+Test B preview off,4,bank limited,6.177777777777778,4.3355114589340106e-05
+Test B preview off,4,actual bank,5.188888888888889,2.8346811024766292e-06
+Test B preview off,4,formation error,10.0,0.0006422333693340314

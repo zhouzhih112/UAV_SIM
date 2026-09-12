@@ -1,0 +1,49 @@
+baseline: /home/lu/uav_sim_results/r11e1_p80_90s
+test_a: /home/lu/uav_sim_results/r13_derivative_off_seed13_90s_retry
+test_b: /home/lu/uav_sim_results/r13_accel_preview_off_seed13_90s
+parameters:
+  baseline_velocity_derivative_gain: 0.03
+  test_a_velocity_derivative_gain: 0.0
+  baseline_acceleration_preview_time_s: 0.18
+  test_b_acceleration_preview_time_s: 0.0
+checks:
+  baseline_manifest_success: true
+  test_a_manifest_success: true
+  test_b_manifest_success: true
+  a_p99_reduction_ge_30_percent_all: false
+  b_p99_reduction_ge_30_percent_all: false
+  a_max_spike_reduction_ge_20_percent_all: false
+  b_max_spike_reduction_ge_20_percent_all: false
+  a_formation_rmse_ratio_le_1p05_all: false
+  b_formation_rmse_ratio_le_1p05_all: false
+  a_speed_rmse_ratio_le_1p05_all: true
+  b_speed_rmse_ratio_le_1p05_all: false
+  a_heading_rmse_ratio_le_1p05_all: true
+  b_heading_rmse_ratio_le_1p05_all: true
+  a_bank_rmse_ratio_le_1p05_all: true
+  b_bank_rmse_ratio_le_1p05_all: true
+a_p99_reduction_mean_percent: 4.135522249834494
+a_p99_reduction_each_percent:
+- -3.5405788226123613
+- 21.383476937592317
+- -7.270333676396401
+- 5.969524560754424
+b_p99_reduction_mean_percent: 21.994227527255596
+b_p99_reduction_each_percent:
+- 32.75511029229179
+- 29.036164979628264
+- 11.709029126292647
+- 14.476605710809686
+a_formation_rmse_ratio_each:
+- 1.5978328056489075
+- 0.779345921914339
+- 1.1387790461992
+- 1.1950424436328182
+b_formation_rmse_ratio_each:
+- 1.1108766057687252
+- 0.515469910782593
+- 1.0620795995429575
+- 0.6094840597436667
+classification: D. Neither tested term is primary (preview shows partial sensitivity
+  but fails the RMSE/spike guard)
+pass: false

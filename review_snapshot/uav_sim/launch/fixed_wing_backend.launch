@@ -32,6 +32,11 @@
   <arg name="r12_sync_max_wait" default="0.020" />
   <arg name="r12_sync_max_bracket" default="0.020" />
   <arg name="r12_publish_rate" default="50.0" />
+  <!-- R13 control-chain sensitivity knobs. Defaults preserve the frozen
+       production controller; experiments override one value at a time. -->
+  <arg name="velocity_derivative_gain" default="0.03" />
+  <arg name="acceleration_preview_time" default="0.18" />
+  <arg name="r13_control_chain_diagnostics_enabled" default="false" />
   <arg name="controller_mode" default="2" />
   <arg name="dt_speed_test_mode" default="OFF" />
   <arg name="dt_thrust_trim_norm" default="0.369" />
@@ -195,6 +200,7 @@
     <param name="r12_sync_max_wait" value="$(arg r12_sync_max_wait)" />
     <param name="r12_sync_max_bracket" value="$(arg r12_sync_max_bracket)" />
     <param name="r12_publish_rate" value="$(arg r12_publish_rate)" />
+    <param name="r13_control_chain_diagnostics_enabled" value="$(arg r13_control_chain_diagnostics_enabled)" />
     <param name="timing_output_dir" value="$(arg timing_output_dir)" />
     <param name="r9_diagnostics_enabled" value="$(arg r9_diagnostics_enabled)" />
     <param name="r10_diagnostics_enabled" value="$(arg r10_diagnostics_enabled)" />
@@ -234,7 +240,7 @@
          retaining the existing bank/rate limits that prevent lateral sway. -->
     <param name="position_gain" value="0.22" />
     <param name="velocity_gain" value="0.65" />
-    <param name="velocity_derivative_gain" value="0.03" />
+    <param name="velocity_derivative_gain" value="$(arg velocity_derivative_gain)" />
     <param name="velocity_derivative_filter" value="0.85" />
     <param name="velocity_derivative_limit" value="5.0" />
     <!-- Axis-specific authority reduces speed-loop phase displacement while
@@ -265,7 +271,7 @@
     <param name="angular_rate_smoothing_time" value="0.08" />
     <param name="angular_acceleration_smoothing_time" value="0.18" />
     <param name="reference_derivative_maximum_gap" value="0.25" />
-    <param name="acceleration_preview_time" value="0.18" />
+    <param name="acceleration_preview_time" value="$(arg acceleration_preview_time)" />
     <param name="attitude_preview_time" value="0.12" />
     <param name="maximum_reference_acceleration" value="4.0" />
     <param name="acceleration_thrust_gain" value="0.8" />

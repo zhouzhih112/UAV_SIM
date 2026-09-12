@@ -186,6 +186,7 @@ catkin_install_python(PROGRAMS
   scripts/analyze_r11e1_source_rate_sweep.py
   scripts/plot_r11e1_p80_full.py
   scripts/analyze_r12_event_driven.py
+  scripts/analyze_r13_control_chain_sensitivity.py
   scripts/record_raw_state_chain_r11.py
   scripts/record_ingress_pipeline_r11e.py
   scripts/plot_state_chain_v6.py

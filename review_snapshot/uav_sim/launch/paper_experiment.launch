@@ -36,6 +36,10 @@
   <arg name="r12_sync_max_wait" default="0.020" />
   <arg name="r12_sync_max_bracket" default="0.020" />
   <arg name="r12_publish_rate" default="50.0" />
+  <!-- R13 one-at-a-time control-chain sensitivity test parameters. -->
+  <arg name="velocity_derivative_gain" default="0.03" />
+  <arg name="acceleration_preview_time" default="0.18" />
+  <arg name="r13_control_chain_diagnostics_enabled" default="false" />
   <!-- 0 uses the scenario duration; positive values are bounded validation runs. -->
   <arg name="run_duration" default="0.0" />
   <arg name="dt_speed_test_mode" default="OFF" />
@@ -106,6 +110,9 @@
     <arg name="r12_sync_max_wait" value="$(arg r12_sync_max_wait)" />
     <arg name="r12_sync_max_bracket" value="$(arg r12_sync_max_bracket)" />
     <arg name="r12_publish_rate" value="$(arg r12_publish_rate)" />
+    <arg name="velocity_derivative_gain" value="$(arg velocity_derivative_gain)" />
+    <arg name="acceleration_preview_time" value="$(arg acceleration_preview_time)" />
+    <arg name="r13_control_chain_diagnostics_enabled" value="$(arg r13_control_chain_diagnostics_enabled)" />
     <arg name="dt_speed_test_mode" value="$(arg dt_speed_test_mode)" />
     <arg name="prediction_limit" value="$(arg prediction_limit)" />
     <arg name="fault_compensation_mode" value="$(arg fault_compensation_mode)" />
@@ -166,6 +173,9 @@
     <param name="r12_sync_max_wait" value="$(arg r12_sync_max_wait)" />
     <param name="r12_sync_max_bracket" value="$(arg r12_sync_max_bracket)" />
     <param name="r12_publish_rate" value="$(arg r12_publish_rate)" />
+    <param name="velocity_derivative_gain" value="$(arg velocity_derivative_gain)" />
+    <param name="acceleration_preview_time" value="$(arg acceleration_preview_time)" />
+    <param name="r13_control_chain_diagnostics_enabled" value="$(arg r13_control_chain_diagnostics_enabled)" />
     <param name="transition_timeout" value="240.0" />
     <param name="attitude_id_config" value="$(arg attitude_id_config)" />
     <param name="attitude_id_excitation_enabled" value="$(arg attitude_id_excitation_enabled)" />

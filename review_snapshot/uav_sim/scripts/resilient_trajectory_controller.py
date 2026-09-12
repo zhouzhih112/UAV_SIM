@@ -211,6 +211,15 @@ SETPOINT_TIMING_COLUMNS = (
     "setpoint_sequence", "setpoint_reused", "roll_cmd", "pitch_cmd",
     "yaw_cmd", "thrust_cmd", "controller_dt_ms",
 )
+R13_CONTROL_CHAIN_COLUMNS = (
+    "mission_time", "ros_time", "uav_id", "controller_dt_ms",
+    "formation_error_control_norm", "velocity_command_norm",
+    "actual_velocity_norm", "desired_heading_wrapped", "actual_heading",
+    "bank_command_raw", "bank_command_after_rate_limit", "bank_actual",
+    "heading_error_wrapped", "roll_tracking_error", "pitch_tracking_error",
+    "speed_error", "derivative_raw_norm", "derivative_filtered_norm",
+    "derivative_term_norm", "derivative_dt_ms",
+)
 
 # R10 formation-error provenance: per-edge forensic decomposition.  Rows are
 # buffered in memory and flushed once at shutdown (never from the 50 Hz
@@ -586,6 +595,9 @@ class ResilientTrajectoryController:
             "~r9_diagnostics_enabled", False))
         self.control_execution_rows = []
         self.setpoint_timing_rows = []
+        self.r13_control_chain_diagnostics_enabled = bool(rospy.get_param(
+            "~r13_control_chain_diagnostics_enabled", False))
+        self.r13_control_chain_rows = []
         self.r9_setpoint_sequences = [0] * len(UAV_NAMES)
         self.r9_last_setpoint_publish_times = [None] * len(UAV_NAMES)
         self.r9_last_control_execution = [None] * len(UAV_NAMES)
@@ -1498,6 +1510,7 @@ class ResilientTrajectoryController:
                 with self.timing_rows_lock:
                     self.control_execution_rows = []
                     self.setpoint_timing_rows = []
+                    self.r13_control_chain_rows = []
                 if self.r10_diagnostics_enabled:
                     with self.timing_rows_lock:
                         self.formation_edge_rows = []
@@ -3485,7 +3498,7 @@ class ResilientTrajectoryController:
             1000.0 * max(0.0, now.to_sec() - velocity_source_stamp.to_sec())
             if velocity_source_stamp is not None else float("nan")
         )
-        self._record_r9_control_execution({
+        control_values = {
             "mission_time": float(sim_time), "ros_time": now.to_sec(),
             "uav_id": index + 1, "controller_dt_ms": float(controller_dt_ms),
             "control_updated": 1, "command_held": 0,
@@ -3548,7 +3561,9 @@ class ResilientTrajectoryController:
             "derivative_dt_ms": 1000.0 * derivative_diag["dt"]
             if math.isfinite(derivative_diag["dt"]) else float("nan"),
             "state_age_ms": state_age_ms,
-        })
+        }
+        self._record_r9_control_execution(control_values)
+        self._record_r13_control_chain(control_values)
         self.formal_command_diagnostic_publishers[index].publish(
             Float64MultiArray(data=[
                 now.to_sec(), 1.0 if self.experiment_active else 0.0,
@@ -3932,6 +3947,27 @@ class ResilientTrajectoryController:
             if len(self.control_execution_rows) > 100000:
                 del self.control_execution_rows[:-100000]
         self.r9_last_control_execution[index] = dict(values)
+
+    def _record_r13_control_chain(self, values):
+        """Buffer only the small R13 sensitivity-test signal set."""
+        if not self.r13_control_chain_diagnostics_enabled:
+            return
+        raw = (float(values.get("derivative_raw_x", float("nan"))),
+               float(values.get("derivative_raw_y", float("nan"))))
+        filtered = (float(values.get("derivative_filtered_x", float("nan"))),
+                    float(values.get("derivative_filtered_y", float("nan"))))
+        term = (float(values.get("derivative_term_x", float("nan"))),
+                float(values.get("derivative_term_y", float("nan"))))
+        values = dict(values)
+        values["derivative_raw_norm"] = math.sqrt(sum(x * x for x in raw))
+        values["derivative_filtered_norm"] = math.sqrt(sum(x * x for x in filtered))
+        values["derivative_term_norm"] = math.sqrt(sum(x * x for x in term))
+        row = [values.get(name, float("nan"))
+               for name in R13_CONTROL_CHAIN_COLUMNS]
+        with self.timing_rows_lock:
+            self.r13_control_chain_rows.append(row)
+            if len(self.r13_control_chain_rows) > 100000:
+                del self.r13_control_chain_rows[:-100000]
 
     def _record_r9_control_hold(self, index, now, sim_time,
                                 controller_dt_ms, target):
@@ -4787,6 +4823,7 @@ class ResilientTrajectoryController:
                 alignment_phase_rows = list(self.alignment_phase_rows)
                 r11_state_resample_rows = list(self.r11_state_resample_rows)
                 r11e_ingress_rows = list(self.r11e_ingress_rows)
+                r13_control_chain_rows = list(self.r13_control_chain_rows)
                 r12_coherent_rows = list(self.r12_coherent_rows)
                 r12_compute_rows = list(self.r12_compute_rows)
                 r12_publish_rows = list(self.r12_publish_rows)
@@ -4851,6 +4888,14 @@ class ResilientTrajectoryController:
                         writer = csv.writer(stream)
                         writer.writerow(columns)
                         writer.writerows(diagnostic_rows)
+            if self.r13_control_chain_diagnostics_enabled:
+                diagnostic_path = os.path.join(
+                    self.timing_output_dir, "r13_control_chain.csv")
+                with open(diagnostic_path, "w", newline="",
+                          encoding="utf-8") as stream:
+                    writer = csv.writer(stream)
+                    writer.writerow(R13_CONTROL_CHAIN_COLUMNS)
+                    writer.writerows(r13_control_chain_rows)
             if self.r10_diagnostics_enabled:
                 for filename, columns, diagnostic_rows in (
                         ("formation_edge_diagnostics.csv",
