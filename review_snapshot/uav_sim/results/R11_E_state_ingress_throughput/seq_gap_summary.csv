@@ -1,0 +1,9 @@
+run,uav_id,mavros_messages,mavros_seq_gap_events,mavros_seq_gap_total,mavros_max_seq_gap,controller_callbacks,controller_seq_gap_events,controller_seq_gap_total,controller_max_seq_gap,controller_queue_size,recorder_queue_size
+r11e_diag_on_45s,1,5625,0,0.0,0.0,2817,703,2807.0,5.0,1,200
+r11e_diag_on_45s,2,5625,0,0.0,0.0,2820,704,2804.0,5.0,1,200
+r11e_diag_on_45s,3,5625,0,0.0,0.0,2822,705,2803.0,5.0,1,200
+r11e_diag_on_45s,4,5625,0,0.0,0.0,2820,703,2805.0,10.0,1,200
+r11e_diag_off_45s,1,5625,0,0.0,0.0,2738,726,2885.0,5.0,1,200
+r11e_diag_off_45s,2,5625,0,0.0,0.0,3198,610,2423.0,5.0,1,200
+r11e_diag_off_45s,3,5625,0,0.0,0.0,3199,611,2426.0,5.0,1,200
+r11e_diag_off_45s,4,5625,0,0.0,0.0,3197,610,2428.0,5.0,1,200

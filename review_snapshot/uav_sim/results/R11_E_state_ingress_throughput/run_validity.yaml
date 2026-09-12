@@ -1,0 +1,11 @@
+overall_valid: true
+classification: A. ROS/Python callback ingress starvation
+runs:
+- path: /home/lu/uav_sim_results/R11_E_state_ingress_throughput_20260912/r11e_diag_on_45s
+  valid: true
+  duration_s: 45.0
+  r11e_ingress_enabled: true
+- path: /home/lu/uav_sim_results/R11_E_state_ingress_throughput_20260912/r11e_diag_off_45s
+  valid: true
+  duration_s: 45.0
+  r11e_ingress_enabled: true

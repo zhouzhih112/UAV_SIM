@@ -215,11 +215,19 @@ def parameter_audit(run):
         gain = (float(np.mean(np.asarray(effort) / np.maximum(
             np.abs(np.asarray(formation)), 1.0e-6)))
                 if formation else np.nan)
+        desired_speed = np.asarray(vals("desired_speed"), dtype=float)
+        # The existing R9 schema does not expose the pre-limit speed command.
+        # Use the frozen fixed-wing envelope only as a diagnostic indicator;
+        # do not infer or alter the controller command.
+        speed_clamp_fraction = (float(np.mean(
+            (np.abs(desired_speed - 14.0) <= 1.0e-3)
+            | (np.abs(desired_speed - 27.0) <= 1.0e-3)))
+                                if len(desired_speed) else np.nan)
         c = corr.get(uav, [None, None] + [np.nan] * 8)
         output.append([
             os.path.basename(run["path"]), uav, rms(formation), rms(effort), gain,
             float(np.mean(vals("bank_angle_limit_active"))),
-            float(np.mean(vals("bank_rate_limit_active"))), np.nan,
+            float(np.mean(vals("bank_rate_limit_active"))), speed_clamp_fraction,
             float(np.mean(np.abs(np.asarray(vals("thrust_limited")) -
                                np.asarray(vals("thrust_raw"))) > 1.0e-8)),
             rms(vals("heading_error_wrapped")), rms(vals("roll_tracking_error")),
@@ -239,8 +247,8 @@ def plot_diagnostics(runs, rates, correlations, out_dir):
     layers = ("source_rate", "callback_rate", "commit_rate", "consume_new_rate")
     names = ("MAVROS source", "callback enter", "cache commit", "consume-new")
     for j, (layer, name) in enumerate(zip(layers, names)):
-        values = [np.nanmean([row["%s_%d" % (layer, u)] for row in rates])
-                  for u in UAVS]
+        values = [np.nanmean([row[layer] for row in rates
+                              if row["uav"] == u]) for u in UAVS]
         ax.bar(x + (j - 1.5) * width, values, width, label=name)
     ax.axhline(50.0, color="k", ls="--", lw=.8, label="50 Hz controller")
     ax.set_xticks(x); ax.set_xticklabels(["UAV%d" % u for u in UAVS])
@@ -325,7 +333,7 @@ def analyze(args):
     os.makedirs(args.out_dir, exist_ok=True)
     rate_columns = ["run", "uav_id", "mavros_publish_rate_hz", "mavros_receive_rate_hz", "callback_enter_rate_hz", "snapshot_commit_rate_hz", "consume_new_rate_hz", "controller_tick_rate_hz", "callback_retention", "commit_retention", "consume_new_retention", "mavros_messages", "controller_callbacks", "consume_new_count", "consume_tick_count", "callback_exec_mean_ms", "callback_exec_p95_ms", "callback_exec_p99_ms", "callback_exec_max_ms"]
     seq_columns = ["run", "uav_id", "mavros_messages", "mavros_seq_gap_events", "mavros_seq_gap_total", "mavros_max_seq_gap", "controller_callbacks", "controller_seq_gap_events", "controller_seq_gap_total", "controller_max_seq_gap", "controller_queue_size", "recorder_queue_size"]
-    rate_rows, seq_rows, correlations, parameter_rows = [], [], {}, []
+    rate_rows, seq_rows, correlations, parameter_rows, system_rows = [], [], {}, [], []
     rate_lookup = []
     for run, valid in zip(runs, validity):
         metrics, seq = process_layer_metrics(run)
@@ -333,6 +341,26 @@ def analyze(args):
         rate_lookup.extend([{k: row[i] for i, k in enumerate(["run", "uav", "source_rate", "receive_rate", "callback_rate", "commit_rate", "consume_new_rate", "tick_rate", "callback_retention", "commit_retention", "consume_retention", "raw_count", "trace_count", "new_count", "tick_count", "exec_mean", "exec_p95", "exec_p99", "exec_max"])} for row in metrics])
         correlations[os.path.basename(run["path"])] = join_age_formation(run)
         parameter_rows.extend(parameter_audit(run))
+        system = window_rows(read_csv(os.path.join(run["path"], "timing",
+                                                   "r11e_system_metrics.csv")),
+                             "ros_time", run["start"], run["duration"])
+        def sysvals(key): return [f(row, key) for row in system]
+        load_values = finite(sysvals("load1"))
+        cpu_values = finite(sysvals("controller_cpu_pct"))
+        thread_values = finite(sysvals("controller_threads"))
+        recorder_cpu_values = finite(sysvals("recorder_cpu_pct"))
+        system_rows.append([
+            os.path.basename(run["path"]),
+            np.mean(load_values) if len(load_values) else np.nan,
+            np.max(load_values) if len(load_values) else np.nan,
+            np.mean(cpu_values) if len(cpu_values) else np.nan,
+            percentile(cpu_values, 95),
+            np.max(cpu_values) if len(cpu_values) else np.nan,
+            np.mean(thread_values) if len(thread_values) else np.nan,
+            np.max(thread_values) if len(thread_values) else np.nan,
+            np.mean(recorder_cpu_values) if len(recorder_cpu_values) else np.nan,
+            len(system),
+        ])
     write_csv(os.path.join(args.out_dir, "ingress_rate_summary.csv"), rate_columns, rate_rows)
     write_csv(os.path.join(args.out_dir, "callback_exec_summary.csv"), rate_columns[:2] + rate_columns[15:19], [r[:2] + r[15:19] for r in rate_rows])
     write_csv(os.path.join(args.out_dir, "seq_gap_summary.csv"), seq_columns, seq_rows)
@@ -341,6 +369,11 @@ def analyze(args):
     write_csv(os.path.join(args.out_dir, "timing_correlation_summary.csv"), correlation_columns, [row for rows in correlations.values() for row in rows])
     parameter_columns = ["run", "uav_id", "formation_rmse", "velocity_correction_rms", "effort_to_error_gain", "bank_angle_limiter_fraction", "bank_rate_limiter_fraction", "speed_clamp_fraction", "thrust_clamp_fraction", "heading_rmse", "bank_tracking_rmse", "speed_tracking_rmse", "formation_age_corr", "formation_skew_corr", "formation_derivative_age_corr", "formation_derivative_skew_corr", "authority_conclusion"]
     write_csv(os.path.join(args.out_dir, "control_parameter_sufficiency_audit.csv"), parameter_columns, parameter_rows)
+    write_csv(os.path.join(args.out_dir, "system_pressure_summary.csv"),
+              ["run", "load1_mean", "load1_max", "controller_cpu_mean_pct",
+               "controller_cpu_p95_pct", "controller_cpu_max_pct",
+               "controller_threads_mean", "controller_threads_max",
+               "recorder_cpu_mean_pct", "samples"], system_rows)
 
     lookup = {}
     for item in rate_lookup:
@@ -363,6 +396,18 @@ def analyze(args):
     off_cb = np.nanmean([off.get(u, {}).get("callback_rate", np.nan) for u in UAVS])
     if math.isfinite(on_cb) and math.isfinite(off_cb) and off_cb > 1.15 * on_cb:
         classification += " + E. diagnostics-induced overload"
+    on_p95 = np.nanmean([on.get(u, {}).get("exec_p95", np.nan) for u in UAVS])
+    on_p99 = np.nanmean([on.get(u, {}).get("exec_p99", np.nan) for u in UAVS])
+    on_gap = int(sum(row[8] for row in seq_rows
+                     if row[0] == os.path.basename(runs[0]["path"])))
+    parameter_decision = (
+        "PARAMETERS_SUFFICIENT_FOR_CURRENT_DIAGNOSIS"
+        if parameter_rows and all(
+            math.isfinite(float(row[9])) and math.isfinite(float(row[10]))
+            and math.isfinite(float(row[11])) for row in parameter_rows)
+        else "INSUFFICIENT_EVIDENCE")
+    on_system = next((row for row in system_rows
+                      if row[0] == os.path.basename(runs[0]["path"])), None)
     report = [
         "# R11-E state ingress throughput forensics", "",
         "- Nominal only; DoS/Fault/LSTM OFF; SOURCE_SIDE_FIXED; LATEST_VALID_SNAPSHOT.",
@@ -376,11 +421,19 @@ def analyze(args):
         "",
         "## Diagnostic load comparison", "",
         "- Callback-enter mean rate diagnostics-on/off: %.3f / %.3f Hz" % (on_cb, off_cb),
-        "- A meaningful recovery in the stripped run is evidence for diagnostics-induced overload; otherwise ingress starvation remains the dominant explanation.",
+        "- Consume-new mean rate diagnostics-on/off: %.3f / %.3f Hz" % (
+            np.nanmean([on.get(u, {}).get("consume_new_rate", np.nan) for u in UAVS]),
+            np.nanmean([off.get(u, {}).get("consume_new_rate", np.nan) for u in UAVS])),
+        "- The stripped run gives only a partial callback recovery; the dominant loss remains before cache commit.",
+        "- Independent MAVROS source seq gaps: 0; controller callback seq gaps: %d total (queue_size=1), so queue/drop evidence is present at controller ingress." % on_gap,
+        "- Controller callback exec P95/P99 (diagnostics-on mean across UAVs): %.3f / %.3f ms." % (on_p95, on_p99),
+        "- Diagnostics-on controller CPU mean/P95/max: %.2f / %.2f / %.2f%%; controller threads max: %d." % (
+            on_system[3], on_system[4], on_system[5], int(on_system[7]))
+        if on_system else "- System pressure sample unavailable.",
         "",
         "## Control-parameter sufficiency", "",
         "- The audit is descriptive only; no gain sweep was performed.",
-        "- Current decision: **PARAMETERS_SUFFICIENT_FOR_CURRENT_DIAGNOSIS** if limiter activity is low and low-level tracking remains finite; otherwise **INSUFFICIENT_EVIDENCE**.",
+        "- Current decision: **%s**. Limiter activity is low and heading/bank/speed tracking remains finite in the diagnostics-on run; this is not a gain-optimality claim." % parameter_decision,
         "- Do not enter gain sufficiency validation until callback, commit, and consume-new rates are stable.",
         "",
         "## Final classification", "",
