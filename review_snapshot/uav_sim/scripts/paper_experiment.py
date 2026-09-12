@@ -702,8 +702,16 @@ class PaperExperiment:
                 "~velocity_derivative_gain", 0.03)),
             "acceleration_preview_time_s": float(rospy.get_param(
                 "~acceleration_preview_time", 0.18)),
+            "position_gain": float(rospy.get_param(
+                "~position_gain", 0.22)),
+            "velocity_gain": float(rospy.get_param(
+                "~velocity_gain", 0.65)),
+            "formation_gain": float(rospy.get_param(
+                "~formation_gain", 0.30)),
             "r13_control_chain_diagnostics_enabled": bool(rospy.get_param(
                 "~r13_control_chain_diagnostics_enabled", False)),
+            "r14_velocity_command_diagnostics_enabled": bool(rospy.get_param(
+                "~r14_velocity_command_diagnostics_enabled", False)),
             "evaluation_start_time_s": self.evaluation_start_time,
             "gazebo_seed": self.seed,
             "started_utc": self.run_started_utc.isoformat(),

@@ -220,6 +220,27 @@ R13_CONTROL_CHAIN_COLUMNS = (
     "speed_error", "derivative_raw_norm", "derivative_filtered_norm",
     "derivative_term_norm", "derivative_dt_ms",
 )
+R14_VELOCITY_COMMAND_COLUMNS = (
+    "mission_time", "ros_time", "uav_id", "controller_dt_ms",
+    "reference_position_x", "reference_position_y", "reference_position_z",
+    "raw_position_x", "raw_position_y", "raw_position_z",
+    "reference_velocity_x", "reference_velocity_y", "reference_velocity_z",
+    "raw_velocity_x", "raw_velocity_y", "raw_velocity_z",
+    "tracking_error_x", "tracking_error_y", "tracking_error_z",
+    "formation_error_x", "formation_error_y", "formation_error_z",
+    "velocity_error_x", "velocity_error_y", "velocity_error_z",
+    "tracking_term_x", "tracking_term_y", "tracking_term_z",
+    "formation_term_x", "formation_term_y", "formation_term_z",
+    "velocity_term_x", "velocity_term_y", "velocity_term_z",
+    "velocity_command_raw_x", "velocity_command_raw_y", "velocity_command_raw_z",
+    "velocity_command_limited_x", "velocity_command_limited_y",
+    "velocity_command_limited_z", "desired_heading", "bank_command_raw",
+    "bank_command_limited", "bank_actual", "actual_speed", "speed_reference",
+    "speed_error", "heading_error", "roll_tracking_error", "pitch_tracking_error",
+    "actual_gamma", "desired_gamma", "p_actual", "q_actual", "r_actual",
+    "formation_scale", "position_gain", "formation_gain", "velocity_gain",
+    "control_updated", "command_held",
+)
 
 # R10 formation-error provenance: per-edge forensic decomposition.  Rows are
 # buffered in memory and flushed once at shutdown (never from the 50 Hz
@@ -598,6 +619,9 @@ class ResilientTrajectoryController:
         self.r13_control_chain_diagnostics_enabled = bool(rospy.get_param(
             "~r13_control_chain_diagnostics_enabled", False))
         self.r13_control_chain_rows = []
+        self.r14_velocity_command_diagnostics_enabled = bool(rospy.get_param(
+            "~r14_velocity_command_diagnostics_enabled", False))
+        self.r14_velocity_command_rows = []
         self.r9_setpoint_sequences = [0] * len(UAV_NAMES)
         self.r9_last_setpoint_publish_times = [None] * len(UAV_NAMES)
         self.r9_last_control_execution = [None] * len(UAV_NAMES)
@@ -1511,6 +1535,7 @@ class ResilientTrajectoryController:
                     self.control_execution_rows = []
                     self.setpoint_timing_rows = []
                     self.r13_control_chain_rows = []
+                    self.r14_velocity_command_rows = []
                 if self.r10_diagnostics_enabled:
                     with self.timing_rows_lock:
                         self.formation_edge_rows = []
@@ -2807,8 +2832,48 @@ class ResilientTrajectoryController:
             self.maximum_speed,
         )
 
+        # R14 command-term audit.  These are the exact feedback terms used by
+        # cooperative_velocity_command before its horizontal speed limiter;
+        # they are diagnostic-only and never fed back into the controller.
+        if self.r14_velocity_command_diagnostics_enabled:
+            r14_tracking_error = tuple(
+                float(actual_position[axis]) - float(reference_position[axis])
+                for axis in range(3)
+            )
+            r14_formation_error = self._formation_error_vector(
+                reference_position, actual_position, neighbors)
+            r14_velocity_error = tuple(
+                float(actual_velocity[axis]) - float(guidance_velocity[axis])
+                for axis in range(3)
+            )
+            r14_tracking_term = tuple(
+                -gain * error for gain, error in zip(
+                    (self.position_gain, self.position_gain,
+                     self.vertical_position_gain), r14_tracking_error)
+            )
+            r14_formation_term = tuple(
+                -gain * self.formation_gain * formation_scale * error
+                for gain, error in zip(
+                    (self.position_gain, self.position_gain,
+                     self.vertical_position_gain), r14_formation_error)
+            )
+            r14_velocity_term = tuple(
+                -gain * error for gain, error in zip(
+                    (self.velocity_gain, self.velocity_gain,
+                     self.vertical_velocity_gain), r14_velocity_error)
+            )
+        else:
+            r14_formation_error = (float("nan"),) * 3
+            r14_velocity_error = (float("nan"),) * 3
+            r14_tracking_term = (float("nan"),) * 3
+            r14_formation_term = (float("nan"),) * 3
+            r14_velocity_term = (float("nan"),) * 3
+
         if mode == MODE_FEEDFORWARD:
             velocity_command = guidance_velocity
+            r14_tracking_term = (0.0, 0.0, 0.0)
+            r14_formation_term = (0.0, 0.0, 0.0)
+            r14_velocity_term = (0.0, 0.0, 0.0)
             tracking_error = math.sqrt(
                 sum(
                     (actual - desired) ** 2
@@ -3561,9 +3626,55 @@ class ResilientTrajectoryController:
             "derivative_dt_ms": 1000.0 * derivative_diag["dt"]
             if math.isfinite(derivative_diag["dt"]) else float("nan"),
             "state_age_ms": state_age_ms,
+            # R14 exact velocity-command decomposition.  The command terms
+            # are evaluated with the same effective guidance velocity and
+            # neighbor samples that cooperative_velocity_command receives.
+            "reference_position_x": reference_position[0],
+            "reference_position_y": reference_position[1],
+            "reference_position_z": reference_position[2],
+            "raw_position_x": actual_position[0],
+            "raw_position_y": actual_position[1],
+            "raw_position_z": actual_position[2],
+            "reference_velocity_x": guidance_velocity[0],
+            "reference_velocity_y": guidance_velocity[1],
+            "reference_velocity_z": guidance_velocity[2],
+            "raw_velocity_x": actual_velocity[0],
+            "raw_velocity_y": actual_velocity[1],
+            "raw_velocity_z": actual_velocity[2],
+            "formation_error_x": r14_formation_error[0],
+            "formation_error_y": r14_formation_error[1],
+            "formation_error_z": r14_formation_error[2],
+            "velocity_error_x": r14_velocity_error[0],
+            "velocity_error_y": r14_velocity_error[1],
+            "velocity_error_z": r14_velocity_error[2],
+            "tracking_term_x": r14_tracking_term[0],
+            "tracking_term_y": r14_tracking_term[1],
+            "tracking_term_z": r14_tracking_term[2],
+            "formation_term_x": r14_formation_term[0],
+            "formation_term_y": r14_formation_term[1],
+            "formation_term_z": r14_formation_term[2],
+            "velocity_term_x": r14_velocity_term[0],
+            "velocity_term_y": r14_velocity_term[1],
+            "velocity_term_z": r14_velocity_term[2],
+            "velocity_command_limited_x": velocity_command[0],
+            "velocity_command_limited_y": velocity_command[1],
+            "velocity_command_limited_z": velocity_command[2],
+            "desired_heading": desired_heading_wrapped,
+            "bank_command_limited": bank_diag["after_rate_limit"],
+            "bank_actual": -pose_roll_actual,
+            "speed_reference": math.sqrt(sum(
+                float(value) * float(value) for value in reference_velocity)),
+            "heading_error": heading_error_wrapped,
+            "formation_scale": formation_scale,
+            "position_gain": self.position_gain,
+            "formation_gain": self.formation_gain,
+            "velocity_gain": self.velocity_gain,
+            "control_updated": 1,
+            "command_held": 0,
         }
         self._record_r9_control_execution(control_values)
         self._record_r13_control_chain(control_values)
+        self._record_r14_velocity_command(control_values)
         self.formal_command_diagnostic_publishers[index].publish(
             Float64MultiArray(data=[
                 now.to_sec(), 1.0 if self.experiment_active else 0.0,
@@ -3968,6 +4079,17 @@ class ResilientTrajectoryController:
             self.r13_control_chain_rows.append(row)
             if len(self.r13_control_chain_rows) > 100000:
                 del self.r13_control_chain_rows[:-100000]
+
+    def _record_r14_velocity_command(self, values):
+        """Buffer the R14 feedback-term decomposition without disk IO."""
+        if not self.r14_velocity_command_diagnostics_enabled:
+            return
+        row = [values.get(name, float("nan"))
+               for name in R14_VELOCITY_COMMAND_COLUMNS]
+        with self.timing_rows_lock:
+            self.r14_velocity_command_rows.append(row)
+            if len(self.r14_velocity_command_rows) > 100000:
+                del self.r14_velocity_command_rows[:-100000]
 
     def _record_r9_control_hold(self, index, now, sim_time,
                                 controller_dt_ms, target):
@@ -4824,6 +4946,7 @@ class ResilientTrajectoryController:
                 r11_state_resample_rows = list(self.r11_state_resample_rows)
                 r11e_ingress_rows = list(self.r11e_ingress_rows)
                 r13_control_chain_rows = list(self.r13_control_chain_rows)
+                r14_velocity_command_rows = list(self.r14_velocity_command_rows)
                 r12_coherent_rows = list(self.r12_coherent_rows)
                 r12_compute_rows = list(self.r12_compute_rows)
                 r12_publish_rows = list(self.r12_publish_rows)
@@ -4896,6 +5019,14 @@ class ResilientTrajectoryController:
                     writer = csv.writer(stream)
                     writer.writerow(R13_CONTROL_CHAIN_COLUMNS)
                     writer.writerows(r13_control_chain_rows)
+            if self.r14_velocity_command_diagnostics_enabled:
+                diagnostic_path = os.path.join(
+                    self.timing_output_dir, "r14_velocity_command_terms.csv")
+                with open(diagnostic_path, "w", newline="",
+                          encoding="utf-8") as stream:
+                    writer = csv.writer(stream)
+                    writer.writerow(R14_VELOCITY_COMMAND_COLUMNS)
+                    writer.writerows(r14_velocity_command_rows)
             if self.r10_diagnostics_enabled:
                 for filename, columns, diagnostic_rows in (
                         ("formation_edge_diagnostics.csv",
