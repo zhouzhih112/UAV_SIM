@@ -205,11 +205,11 @@ def make_spike_events(actual_by_uav, control_by_uav, setpoint_by_uav,
     return threshold, candidates
 
 
-def plot_formation(actual, out_dir):
+def plot_formation(actual, control, out_dir):
     fig, axes = plt.subplots(2, 2, figsize=(14, 8), sharex=True, sharey=True,
-                             constrained_layout=True)
+    constrained_layout=True)
     for index, ax in enumerate(axes.flat):
-        rows = actual[index]
+        rows = [r for r in actual[index] if 8 <= number(r, "Time") < 90]
         ax.plot([number(r, "Time") for r in rows],
                 [number(r, "formation_error_reference") for r in rows],
                 color=COLORS[index], linewidth=0.8)
@@ -225,13 +225,21 @@ def plot_formation(actual, out_dir):
                              constrained_layout=True)
     for index, ax in enumerate(axes.flat):
         rows = [r for r in actual[index] if 30 <= number(r, "Time") < 40]
+        control_rows = [r for r in control[index]
+                        if 30 <= number(r, "mission_time") < 40]
         ax.plot([number(r, "Time") for r in rows],
                 [number(r, "formation_error_reference") for r in rows],
-                color=COLORS[index], linewidth=0.9)
+                color=COLORS[index], linewidth=0.9,
+                label="formation_error_reference")
+        ax.plot([number(r, "mission_time") for r in control_rows],
+                [number(r, "formation_error_control_norm") for r in control_rows],
+                color="black", linestyle="--", linewidth=0.7,
+                label="formation_error_control")
         ax.set_title("UAV%d" % (index + 1)); ax.grid(alpha=0.25)
+        ax.legend(fontsize=7)
     for ax in axes[1]: ax.set_xlabel("Experiment time [s]")
     for ax in axes[:, 0]: ax.set_ylabel("Formation error [m]")
-    fig.suptitle("R9-A nominal — formation error, 30–40 s")
+    fig.suptitle("R9-A nominal — reference vs control formation error, 30–40 s")
     fig.savefig(os.path.join(out_dir, "formation_30_40s.png"), dpi=180)
     plt.close(fig)
 
@@ -432,7 +440,7 @@ def analyze(run_dir, out_dir):
     network = read_csv(os.path.join(timing_dir, "network_timing_diagnostics.csv"))
     references = read_csv(os.path.join(timing_dir, "reference_timing_diagnostics.csv"))
 
-    plot_formation(actual, out_dir)
+    plot_formation(actual, control, out_dir)
     plot_heading(control, out_dir)
     plot_bank(control, out_dir)
     plot_velocity(control, out_dir)
