@@ -11,6 +11,7 @@
        loop or the odom callback. -->
   <arg name="timing_output_dir" default="" />
   <arg name="r9_diagnostics_enabled" default="false" />
+  <arg name="r10_diagnostics_enabled" default="false" />
   <arg name="controller_mode" default="2" />
   <arg name="dt_speed_test_mode" default="OFF" />
   <arg name="dt_thrust_trim_norm" default="0.369" />
@@ -164,6 +165,7 @@
     <param name="state_snapshot_slop" value="0.004" />
     <param name="timing_output_dir" value="$(arg timing_output_dir)" />
     <param name="r9_diagnostics_enabled" value="$(arg r9_diagnostics_enabled)" />
+    <param name="r10_diagnostics_enabled" value="$(arg r10_diagnostics_enabled)" />
     <param name="excel_path" value="$(arg excel_path)" />
     <param name="update_rate" value="$(arg update_rate)" />
     <param name="state_alignment_max_age" value="0.05" />

@@ -158,6 +158,88 @@ SETPOINT_TIMING_COLUMNS = (
     "yaw_cmd", "thrust_cmd", "controller_dt_ms",
 )
 
+# R10 formation-error provenance: per-edge forensic decomposition.  Rows are
+# buffered in memory and flushed once at shutdown (never from the 50 Hz
+# control callback).  The field count is deliberately large; this round only
+# records, it never changes the control output.
+FORMATION_EDGE_COLUMNS = (
+    "control_time", "mission_time", "receiver_id", "sender_id",
+
+    "edge_weight", "edge_active", "active_neighbor_count", "total_weight",
+
+    "self_source_seq", "neighbor_source_seq",
+    "self_source_stamp", "neighbor_source_stamp",
+    "self_seq_delta", "neighbor_seq_delta",
+    "self_stamp_delta_ms", "neighbor_stamp_delta_ms",
+
+    "self_position_raw_x", "self_position_raw_y", "self_position_raw_z",
+    "neighbor_position_raw_x", "neighbor_position_raw_y",
+    "neighbor_position_raw_z",
+    "self_position_aligned_x", "self_position_aligned_y",
+    "self_position_aligned_z",
+    "neighbor_position_aligned_x", "neighbor_position_aligned_y",
+    "neighbor_position_aligned_z",
+
+    "self_alignment_delta_x", "self_alignment_delta_y",
+    "self_alignment_delta_z", "self_alignment_delta_norm",
+    "neighbor_alignment_delta_x", "neighbor_alignment_delta_y",
+    "neighbor_alignment_delta_z", "neighbor_alignment_delta_norm",
+
+    "self_velocity_x", "self_velocity_y", "self_velocity_z",
+    "neighbor_velocity_x", "neighbor_velocity_y", "neighbor_velocity_z",
+    "relative_velocity_x", "relative_velocity_y", "relative_velocity_z",
+    "relative_velocity_norm",
+
+    "self_reference_x", "self_reference_y", "self_reference_z",
+    "neighbor_reference_x", "neighbor_reference_y", "neighbor_reference_z",
+    "self_reference_sequence", "neighbor_reference_sequence",
+
+    "actual_relative_x", "actual_relative_y", "actual_relative_z",
+    "reference_relative_x", "reference_relative_y", "reference_relative_z",
+
+    "edge_error_x", "edge_error_y", "edge_error_z", "edge_error_norm",
+    "weighted_edge_error_x", "weighted_edge_error_y", "weighted_edge_error_z",
+
+    "measurement_age_ms", "transport_age_ms", "cache_age_ms",
+    "alignment_requested_age_ms", "alignment_used_age_ms",
+    "alignment_clamped",
+    "link_stale", "predictor_active", "prediction_horizon_ms",
+    "new_neighbor_state",
+
+    "self_position_controller_x", "self_position_controller_y",
+    "self_position_controller_z",
+    "neighbor_position_controller_x", "neighbor_position_controller_y",
+    "neighbor_position_controller_z",
+
+    "measured_delta_relative_x", "measured_delta_relative_y",
+    "measured_delta_relative_z",
+    "predicted_delta_relative_x", "predicted_delta_relative_y",
+    "predicted_delta_relative_z",
+    "relative_motion_residual_x", "relative_motion_residual_y",
+    "relative_motion_residual_z", "relative_motion_residual_norm",
+)
+
+# R10 raw MAVROS state continuity: one row per UAV per control tick, used to
+# decide whether a raw position jump is physically consistent with velocity.
+STATE_CONTINUITY_COLUMNS = (
+    "control_time", "mission_time", "uav_id",
+
+    "source_seq", "source_seq_delta", "source_stamp",
+    "source_stamp_delta_ms", "state_age_ms",
+
+    "raw_position_x", "raw_position_y", "raw_position_z",
+    "aligned_position_x", "aligned_position_y", "aligned_position_z",
+    "velocity_x", "velocity_y", "velocity_z",
+
+    "delta_position_x", "delta_position_y", "delta_position_z",
+    "expected_delta_x", "expected_delta_y", "expected_delta_z",
+    "continuity_residual_x", "continuity_residual_y",
+    "continuity_residual_z", "continuity_residual_norm",
+
+    "alignment_requested_age_ms", "alignment_used_age_ms",
+    "alignment_clamped",
+)
+
 
 class AtomicStateSnapshot:
     """Immutable-by-convention pose/velocity sample from one source stamp.
@@ -320,6 +402,16 @@ class ResilientTrajectoryController:
         self.r9_setpoint_sequences = [0] * len(UAV_NAMES)
         self.r9_last_setpoint_publish_times = [None] * len(UAV_NAMES)
         self.r9_last_control_execution = [None] * len(UAV_NAMES)
+        # R10 formation-error provenance diagnostics.  These buffers are
+        # in-memory only and share the existing timing-rows lock; disk IO is
+        # deferred to _write_timing_csv at shutdown.
+        self.r10_diagnostics_enabled = bool(rospy.get_param(
+            "~r10_diagnostics_enabled", False))
+        self.formation_edge_rows = []
+        self.state_continuity_rows = []
+        self.r10_previous_self_state = [None] * len(UAV_NAMES)
+        self.r10_previous_edge_state = {}
+        self.r10_previous_network_source = {}
         self.timing_rows_lock = threading.Lock()
         raw_timing_output_dir = rospy.get_param("~timing_output_dir", "")
         self.timing_output_dir = (
@@ -1165,6 +1257,13 @@ class ResilientTrajectoryController:
                 with self.timing_rows_lock:
                     self.control_execution_rows = []
                     self.setpoint_timing_rows = []
+                if self.r10_diagnostics_enabled:
+                    with self.timing_rows_lock:
+                        self.formation_edge_rows = []
+                        self.state_continuity_rows = []
+                    self.r10_previous_self_state = [None] * len(UAV_NAMES)
+                    self.r10_previous_edge_state = {}
+                    self.r10_previous_network_source = {}
                 with self.state_lock:
                     self.last_used_snapshot_sequences = list(
                         self.state_snapshot_sequences)
@@ -1910,6 +2009,26 @@ class ResilientTrajectoryController:
                 if use_predictor
                 else 1.0
             )
+            # R10: causal-alignment requested/used age and clamp flag.  The
+            # controller keeps calling causal_align_position unchanged; these
+            # values only document what it saw so the analyzer can separate
+            # raw discontinuities from alignment corrections.
+            alignment_requested_age = max(0.0, now_seconds - sample_time)
+            alignment_used_age = min(
+                alignment_requested_age, self.state_alignment_max_age)
+            alignment_clamped = (
+                alignment_requested_age
+                > self.state_alignment_max_age + 1.0e-12)
+            link_stale = stale_age > 0.0
+            predictor_active = bool(use_predictor and link_stale)
+            prediction_horizon_ms = 1000.0 * min(
+                stale_age, self.prediction_limit)
+            raw_world_position = tuple(
+                value + correction
+                for value, correction in zip(raw_local_position, sender_offset)
+            )
+            # samples and diagnostics are appended in the same loop and same
+            # order; _update relies on that pairing (see zip in _update).
             samples.append(
                 (
                     estimated_position,
@@ -1936,6 +2055,16 @@ class ResilientTrajectoryController:
                 "raw_position": raw_local_position,
                 "aligned_position": aligned_local_position,
                 "velocity": local_velocity,
+                "raw_world_position": raw_world_position,
+                "aligned_world_position": world_position,
+                "estimated_world_position": estimated_position,
+                "weight": weight,
+                "alignment_requested_age_ms": 1000.0 * alignment_requested_age,
+                "alignment_used_age_ms": 1000.0 * alignment_used_age,
+                "alignment_clamped": alignment_clamped,
+                "link_stale": link_stale,
+                "predictor_active": predictor_active,
+                "prediction_horizon_ms": prediction_horizon_ms,
                 "self_source_stamp": self_source_stamp,
                 "self_neighbor_skew_ms": (
                     1000.0 * (sample_time - self_source_stamp)
@@ -3534,6 +3663,270 @@ class ResilientTrajectoryController:
             if len(self.network_timing_rows) > 100000:
                 del self.network_timing_rows[:-100000]
 
+    def _record_r10_state_continuity(
+            self, now, sim_time, index, snapshot, pose, velocity, offset):
+        """Record raw MAVROS state continuity for one UAV at one tick.
+
+        The continuity residual compares the measured raw-position delta
+        against a trapezoidal velocity integral.  A large residual means the
+        raw position jumped in a way velocity cannot explain; a small residual
+        means the raw motion is physically consistent.  Aligned position is
+        recorded but deliberately not used for the physical-continuity check.
+        """
+        if not self.r10_diagnostics_enabled:
+            return
+        now_seconds = now.to_sec()
+        raw_local = self._pose_tuple(pose)
+        velocity_vec = self._velocity_tuple(velocity)
+        stamp = snapshot.stamp.to_sec()
+        aligned_local = causal_align_position(
+            raw_local, velocity_vec, stamp, now_seconds,
+            self.state_alignment_max_age)
+        raw_world = tuple(
+            value + correction
+            for value, correction in zip(raw_local, offset))
+        aligned_world = tuple(
+            value + correction
+            for value, correction in zip(aligned_local, offset))
+        alignment_requested_age = max(0.0, now_seconds - stamp)
+        alignment_used_age = min(
+            alignment_requested_age, self.state_alignment_max_age)
+        alignment_clamped = (
+            alignment_requested_age > self.state_alignment_max_age + 1.0e-12)
+
+        previous = self.r10_previous_self_state[index]
+        current = {
+            "seq": int(snapshot.seq),
+            "stamp": stamp,
+            "raw_position": raw_world,
+            "aligned_position": aligned_world,
+            "velocity": velocity_vec,
+        }
+        nan = float("nan")
+        source_seq_delta = nan
+        source_stamp_delta_ms = nan
+        delta_position = (nan, nan, nan)
+        expected_delta = (nan, nan, nan)
+        continuity_residual = (nan, nan, nan)
+        continuity_residual_norm = nan
+        if previous is not None:
+            source_seq_delta = current["seq"] - previous["seq"]
+            source_dt = stamp - previous["stamp"]
+            if source_dt > 0.0:
+                source_stamp_delta_ms = 1000.0 * source_dt
+                delta_position = tuple(
+                    current["raw_position"][axis]
+                    - previous["raw_position"][axis]
+                    for axis in range(3))
+                expected_delta = tuple(
+                    0.5 * (previous["velocity"][axis]
+                           + current["velocity"][axis]) * source_dt
+                    for axis in range(3))
+                continuity_residual = tuple(
+                    delta_position[axis] - expected_delta[axis]
+                    for axis in range(3))
+                continuity_residual_norm = math.sqrt(sum(
+                    value * value for value in continuity_residual))
+
+        row = [
+            now_seconds, float(sim_time), index + 1,
+            current["seq"], source_seq_delta, stamp,
+            source_stamp_delta_ms,
+            1000.0 * max(0.0, now_seconds - stamp),
+        ] + list(raw_world) + list(aligned_world) + list(velocity_vec) \
+          + list(delta_position) + list(expected_delta) \
+          + list(continuity_residual) + [continuity_residual_norm,
+            1000.0 * alignment_requested_age,
+            1000.0 * alignment_used_age,
+            1 if alignment_clamped else 0]
+        with self.timing_rows_lock:
+            self.state_continuity_rows.append(row)
+            if len(self.state_continuity_rows) > 200000:
+                del self.state_continuity_rows[:-200000]
+        self.r10_previous_self_state[index] = current
+
+    def _record_r10_formation_edges(
+            self, now, sim_time, receiver, actual_positions, actual_velocities,
+            neighbors, neighbor_diagnostics, guidance_references,
+            reference_sequences, snapshot_sequences, state_snapshot_stamps,
+            offsets, poses, velocities):
+        """Decompose one receiver's formation error into per-edge rows.
+
+        This is diagnostics-only: it never touches the control output.  It
+        zips ``neighbors`` and ``neighbor_diagnostics``, which are appended in
+        the same loop and same order inside ``_neighbor_samples``.
+        """
+        if not self.r10_diagnostics_enabled:
+            return
+        now_seconds = now.to_sec()
+
+        # Self side, unified to the Excel/world mission frame (matching the
+        # controller's _world_position).  raw/aligned/controller are kept
+        # distinct so the analyzer cannot confuse them.
+        self_raw_local = self._pose_tuple(poses[receiver])
+        self_velocity = actual_velocities[receiver]
+        self_stamp = state_snapshot_stamps[receiver].to_sec()
+        self_alignment_requested_age = max(0.0, now_seconds - self_stamp)
+        self_alignment_used_age = min(
+            self_alignment_requested_age, self.state_alignment_max_age)
+        self_aligned_local = causal_align_position(
+            self_raw_local, self_velocity, self_stamp, now_seconds,
+            self.state_alignment_max_age)
+        self_offset = offsets[receiver]
+        self_raw_world = tuple(
+            value + correction
+            for value, correction in zip(self_raw_local, self_offset))
+        self_aligned_world = tuple(
+            value + correction
+            for value, correction in zip(self_aligned_local, self_offset))
+        self_controller_world = tuple(actual_positions[receiver])
+        self_alignment_delta = tuple(
+            self_aligned_world[axis] - self_raw_world[axis]
+            for axis in range(3))
+        self_alignment_delta_norm = math.sqrt(sum(
+            value * value for value in self_alignment_delta))
+
+        self_seq = snapshot_sequences[receiver]
+        self_reference = self._reference_position(
+            guidance_references[receiver])
+        self_reference_seq = reference_sequences[receiver]
+
+        self_prev_source = self.r10_previous_network_source.get(
+            ("self", receiver))
+        self_seq_delta = (
+            self_seq - self_prev_source[0]
+            if self_prev_source is not None else float("nan"))
+        self_stamp_delta_ms = (
+            1000.0 * (self_stamp - self_prev_source[1])
+            if self_prev_source is not None
+            and self_stamp > self_prev_source[1] else float("nan"))
+        self.r10_previous_network_source[("self", receiver)] = (
+            self_seq, self_stamp)
+
+        active_neighbor_count = sum(
+            1 for _, _, weight in neighbors if weight > 0.0)
+        total_weight = sum(
+            max(0.0, float(weight)) for _, _, weight in neighbors)
+
+        nan = float("nan")
+        rows = []
+        for sample, diag in zip(neighbors, neighbor_diagnostics):
+            neighbor_position, neighbor_reference, weight = sample
+            sender = diag["sender"]
+
+            neighbor_raw_world = diag["raw_world_position"]
+            neighbor_aligned_world = diag["aligned_world_position"]
+            neighbor_controller_world = neighbor_position
+            neighbor_velocity = diag["velocity"]
+
+            neighbor_seq = diag["source_sequence"]
+            neighbor_stamp = diag["source_stamp"]
+            prev_neighbor_source = self.r10_previous_network_source.get(
+                (sender, receiver))
+            neighbor_seq_delta = (
+                neighbor_seq - prev_neighbor_source[0]
+                if prev_neighbor_source is not None else nan)
+            neighbor_stamp_delta_ms = (
+                1000.0 * (neighbor_stamp - prev_neighbor_source[1])
+                if prev_neighbor_source is not None
+                and neighbor_stamp > prev_neighbor_source[1] else nan)
+            self.r10_previous_network_source[(sender, receiver)] = (
+                neighbor_seq, neighbor_stamp)
+
+            neighbor_alignment_delta = tuple(
+                neighbor_aligned_world[axis] - neighbor_raw_world[axis]
+                for axis in range(3))
+            neighbor_alignment_delta_norm = math.sqrt(sum(
+                value * value for value in neighbor_alignment_delta))
+
+            relative_velocity = tuple(
+                self_velocity[axis] - neighbor_velocity[axis]
+                for axis in range(3))
+            relative_velocity_norm = math.sqrt(sum(
+                value * value for value in relative_velocity))
+
+            neighbor_reference_seq = reference_sequences[sender]
+
+            actual_relative = tuple(
+                self_controller_world[axis] - neighbor_controller_world[axis]
+                for axis in range(3))
+            reference_relative = tuple(
+                self_reference[axis] - neighbor_reference[axis]
+                for axis in range(3))
+            edge_error = tuple(
+                actual_relative[axis] - reference_relative[axis]
+                for axis in range(3))
+            edge_error_norm = math.sqrt(sum(
+                value * value for value in edge_error))
+            weighted_edge_error = tuple(
+                float(weight) * value for value in edge_error)
+
+            edge_key = (receiver, sender)
+            prev_edge = self.r10_previous_edge_state.get(edge_key)
+            measured_delta = (nan, nan, nan)
+            predicted_delta = (nan, nan, nan)
+            motion_residual = (nan, nan, nan)
+            motion_residual_norm = nan
+            if prev_edge is not None:
+                dt = now_seconds - prev_edge["time"]
+                if dt > 0.0:
+                    measured_delta = tuple(
+                        actual_relative[axis]
+                        - prev_edge["actual_relative"][axis]
+                        for axis in range(3))
+                    predicted_delta = tuple(
+                        0.5 * (prev_edge["relative_velocity"][axis]
+                               + relative_velocity[axis]) * dt
+                        for axis in range(3))
+                    motion_residual = tuple(
+                        measured_delta[axis] - predicted_delta[axis]
+                        for axis in range(3))
+                    motion_residual_norm = math.sqrt(sum(
+                        value * value for value in motion_residual))
+            self.r10_previous_edge_state[edge_key] = {
+                "time": now_seconds,
+                "actual_relative": actual_relative,
+                "relative_velocity": relative_velocity,
+            }
+
+            weight_val = max(0.0, float(weight))
+            row = [
+                now_seconds, float(sim_time), receiver + 1, sender + 1,
+                weight_val, 1 if weight_val > 0.0 else 0,
+                active_neighbor_count, total_weight,
+                self_seq, neighbor_seq, self_stamp, neighbor_stamp,
+                self_seq_delta, neighbor_seq_delta,
+                self_stamp_delta_ms, neighbor_stamp_delta_ms,
+            ] + list(self_raw_world) + list(neighbor_raw_world) \
+              + list(self_aligned_world) + list(neighbor_aligned_world) \
+              + list(self_alignment_delta) + [self_alignment_delta_norm] \
+              + list(neighbor_alignment_delta) + [neighbor_alignment_delta_norm] \
+              + list(self_velocity) + list(neighbor_velocity) \
+              + list(relative_velocity) + [relative_velocity_norm] \
+              + list(self_reference) + list(neighbor_reference) \
+              + [self_reference_seq, neighbor_reference_seq] \
+              + list(actual_relative) + list(reference_relative) \
+              + list(edge_error) + [edge_error_norm] \
+              + list(weighted_edge_error) \
+              + [diag["measurement_age_ms"], diag["transport_age_ms"],
+                 diag["cache_age_ms"],
+                 diag["alignment_requested_age_ms"],
+                 diag["alignment_used_age_ms"],
+                 1 if diag["alignment_clamped"] else 0,
+                 1 if diag["link_stale"] else 0,
+                 1 if diag["predictor_active"] else 0,
+                 diag["prediction_horizon_ms"],
+                 1 if diag["new_neighbor_state"] else 0] \
+              + list(self_controller_world) + list(neighbor_controller_world) \
+              + list(measured_delta) + list(predicted_delta) \
+              + list(motion_residual) + [motion_residual_norm]
+            rows.append(row)
+
+        with self.timing_rows_lock:
+            self.formation_edge_rows.extend(rows)
+            if len(self.formation_edge_rows) > 200000:
+                del self.formation_edge_rows[:-200000]
+
     def _write_timing_csv(self):
         """Flush the diagnostic timing buffer once, after ROS callbacks stop."""
         if not self.timing_output_dir:
@@ -3549,6 +3942,8 @@ class ResilientTrajectoryController:
                 formation_rows = list(self.formation_timing_rows)
                 control_execution_rows = list(self.control_execution_rows)
                 setpoint_timing_rows = list(self.setpoint_timing_rows)
+                formation_edge_rows = list(self.formation_edge_rows)
+                state_continuity_rows = list(self.state_continuity_rows)
             with open(path, "w", newline="", encoding="utf-8") as stream:
                 writer = csv.writer(stream)
                 writer.writerow(STATE_CHAIN_TIMING_COLUMNS)
@@ -3573,6 +3968,19 @@ class ResilientTrajectoryController:
                          CONTROL_EXECUTION_COLUMNS, control_execution_rows),
                         ("setpoint_timing_diagnostics.csv",
                          SETPOINT_TIMING_COLUMNS, setpoint_timing_rows)):
+                    diagnostic_path = os.path.join(
+                        self.timing_output_dir, filename)
+                    with open(diagnostic_path, "w", newline="",
+                              encoding="utf-8") as stream:
+                        writer = csv.writer(stream)
+                        writer.writerow(columns)
+                        writer.writerows(diagnostic_rows)
+            if self.r10_diagnostics_enabled:
+                for filename, columns, diagnostic_rows in (
+                        ("formation_edge_diagnostics.csv",
+                         FORMATION_EDGE_COLUMNS, formation_edge_rows),
+                        ("state_continuity_diagnostics.csv",
+                         STATE_CONTINUITY_COLUMNS, state_continuity_rows)):
                     diagnostic_path = os.path.join(
                         self.timing_output_dir, filename)
                     with open(diagnostic_path, "w", newline="",
@@ -3841,6 +4249,17 @@ class ResilientTrajectoryController:
             self._append_network_timing_rows(
                 now, sim_time, neighbor_diagnostics,
                 control_error, atomic_error)
+            if self.r10_diagnostics_enabled:
+                # Diagnostics-only decomposition: buffers, never control.
+                self._record_r10_state_continuity(
+                    now, sim_time, receiver, snapshots[receiver],
+                    poses[receiver], velocities[receiver], offsets[receiver])
+                self._record_r10_formation_edges(
+                    now, sim_time, receiver, actual_positions,
+                    actual_velocities, neighbors, neighbor_diagnostics,
+                    guidance_references, reference_sequences,
+                    snapshot_sequences, state_snapshot_stamps, offsets,
+                    poses, velocities)
             self._command_aircraft(
                 receiver,
                 now,
