@@ -20,6 +20,10 @@
   <arg name="r11_state_fix_mode" default="OFF" />
   <arg name="r11_state_resample_delay" default="0.009" />
   <arg name="r11_state_history_size" default="4" />
+  <!-- R11-C source-side transport switch. Default OFF is behavior-identical
+       to the current 50 Hz LOCAL_POSITION_NED pipeline. -->
+  <arg name="r11c_state_source_mode" default="OFF" />
+  <arg name="r11c_source_feedback_rate" default="125.0" />
   <arg name="controller_mode" default="2" />
   <arg name="dt_speed_test_mode" default="OFF" />
   <arg name="dt_thrust_trim_norm" default="0.369" />
@@ -125,6 +129,8 @@
     <!-- Frequency synchronization fix: align PX4 LOCAL_POSITION_NED feedback
          with the 50 Hz controller/reference/formation pipeline. -->
     <param name="state_feedback_rate" value="50.0" />
+    <param name="r11c_state_source_mode" value="$(arg r11c_state_source_mode)" />
+    <param name="r11c_source_feedback_rate" value="$(arg r11c_source_feedback_rate)" />
     <param name="excel_path" value="$(arg excel_path)" />
     <param name="transition_lead" value="250.0" />
     <!-- With a 14 m/s Excel handoff, request transition near 11 m/s and let

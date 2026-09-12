@@ -22,6 +22,12 @@
   <arg name="r11_state_fix_mode" default="OFF" />
   <arg name="r11_state_resample_delay" default="0.009" />
   <arg name="r11_state_history_size" default="4" />
+  <!-- R11-C source-side state cadence. OFF preserves the existing 50 Hz
+       LOCAL_POSITION_NED request; SOURCE_SIDE_FIXED changes only that MAVLink
+       message cadence. HIGH_RATE_DIRECT is reserved for a future atomic PX4
+       state bridge. -->
+  <arg name="r11c_state_source_mode" default="OFF" />
+  <arg name="r11c_source_feedback_rate" default="125.0" />
   <!-- 0 uses the scenario duration; positive values are bounded validation runs. -->
   <arg name="run_duration" default="0.0" />
   <arg name="dt_speed_test_mode" default="OFF" />
@@ -63,6 +69,10 @@
   <param name="/uav_sim/experiment/controller_mode" value="$(arg controller_mode)" />
   <param name="/uav_sim/experiment/seed" value="$(arg seed)" />
   <param name="/uav_sim/experiment/run_id" value="$(arg run_id)" />
+  <param name="/uav_sim/experiment/r11c_state_source_mode"
+         value="$(arg r11c_state_source_mode)" />
+  <param name="/uav_sim/experiment/r11c_source_feedback_rate"
+         value="$(arg r11c_source_feedback_rate)" />
 
   <include file="$(find uav_sim)/launch/fixed_wing_backend.launch">
     <arg name="world_name" value="$(arg world_name)" />
@@ -79,6 +89,8 @@
     <arg name="r11_state_fix_mode" value="$(arg r11_state_fix_mode)" />
     <arg name="r11_state_resample_delay" value="$(arg r11_state_resample_delay)" />
     <arg name="r11_state_history_size" value="$(arg r11_state_history_size)" />
+    <arg name="r11c_state_source_mode" value="$(arg r11c_state_source_mode)" />
+    <arg name="r11c_source_feedback_rate" value="$(arg r11c_source_feedback_rate)" />
     <arg name="dt_speed_test_mode" value="$(arg dt_speed_test_mode)" />
     <arg name="prediction_limit" value="$(arg prediction_limit)" />
     <arg name="fault_compensation_mode" value="$(arg fault_compensation_mode)" />

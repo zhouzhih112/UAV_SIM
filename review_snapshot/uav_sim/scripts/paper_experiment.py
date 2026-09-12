@@ -673,6 +673,12 @@ class PaperExperiment:
             "lstm_enabled": False,
             "controller_mode": self.controller_mode,
             "controller_name": MODE_NAMES[self.controller_mode],
+            "r11c_state_source_mode": str(rospy.get_param(
+                "/uav_sim/experiment/r11c_state_source_mode", "OFF"
+            )).strip().upper(),
+            "r11c_source_feedback_rate_hz": float(rospy.get_param(
+                "/uav_sim/experiment/r11c_source_feedback_rate", 125.0
+            )),
             "evaluation_start_time_s": self.evaluation_start_time,
             "gazebo_seed": self.seed,
             "started_utc": self.run_started_utc.isoformat(),
