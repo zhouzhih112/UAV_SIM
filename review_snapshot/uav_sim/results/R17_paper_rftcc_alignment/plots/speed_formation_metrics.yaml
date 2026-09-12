@@ -1,0 +1,38 @@
+speed_source: PX4/MAVROS ground-speed-like norm
+aircraft:
+  UAV1:
+    speed_rmse_0_30_mps: 0.550135035007983
+    speed_rmse_8_30_mps: 0.2733023946197979
+    speed_mae_8_30_mps: 0.23895892969921162
+    speed_max_abs_8_30_mps: 0.7136479072542414
+    legacy_formation_rmse_8_30_m: 0.050624912641442275
+    legacy_formation_max_8_30_m: 0.1967351180109767
+    paper_tracking_norm_rmse_8_30_m: 6.003607799642695
+    paper_graph_norm_rmse_8_30_m: 0.11095286019661342
+  UAV2:
+    speed_rmse_0_30_mps: 0.5476256987716991
+    speed_rmse_8_30_mps: 0.2710923888029389
+    speed_mae_8_30_mps: 0.23666567399522384
+    speed_max_abs_8_30_mps: 0.7074492596814181
+    legacy_formation_rmse_8_30_m: 0.06729975873470952
+    legacy_formation_max_8_30_m: 0.14976694932715948
+    paper_tracking_norm_rmse_8_30_m: 5.9859629557400496
+    paper_graph_norm_rmse_8_30_m: 5.942201440710595
+  UAV3:
+    speed_rmse_0_30_mps: 0.5399471860663676
+    speed_rmse_8_30_mps: 0.2763957260260694
+    speed_mae_8_30_mps: 0.24142350113410177
+    speed_max_abs_8_30_mps: 0.7200347744142519
+    legacy_formation_rmse_8_30_m: 0.06312137188878009
+    legacy_formation_max_8_30_m: 0.14553676303101867
+    paper_tracking_norm_rmse_8_30_m: 5.999200950584483
+    paper_graph_norm_rmse_8_30_m: 5.995584455302025
+  UAV4:
+    speed_rmse_0_30_mps: 0.5399758724128312
+    speed_rmse_8_30_mps: 0.2745251846029787
+    speed_mae_8_30_mps: 0.24035824972710604
+    speed_max_abs_8_30_mps: 0.7287510596377693
+    legacy_formation_rmse_8_30_m: 0.05916194426429983
+    legacy_formation_max_8_30_m: 0.16031573124786055
+    paper_tracking_norm_rmse_8_30_m: 6.014339781608867
+    paper_graph_norm_rmse_8_30_m: 0.12968922448835207
