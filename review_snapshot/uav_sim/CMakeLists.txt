@@ -187,6 +187,7 @@ catkin_install_python(PROGRAMS
   scripts/analyze_r16_formation_deadband.py
   scripts/analyze_r17_reference_consistency.py
   scripts/analyze_r17_1_speed_command_provenance.py
+  scripts/analyze_r17_2_speed_demand_decomposition.py
   scripts/record_raw_state_chain_r11.py
   scripts/record_ingress_pipeline_r11e.py
   scripts/plot_state_chain_v6.py

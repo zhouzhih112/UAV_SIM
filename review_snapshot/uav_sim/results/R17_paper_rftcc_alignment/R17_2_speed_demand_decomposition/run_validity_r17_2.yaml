@@ -1,0 +1,19 @@
+run_id: r17_2_speed_demand_decomposition_p80_seed13_30s
+success: true
+raw_rows: 5895
+unique_rows: 5509
+source_rate_hz: 80.0
+controller_rate_hz: 50.0
+publisher_rate_hz: 50.0
+scenario: nominal
+paper_graph_only: true
+dos: false
+fault: false
+lstm: false
+reconstruction_gate:
+  max: 5.347542221830668e-15
+  p99: 3.5596458096434965e-15
+  threshold: 1e-05
+  pass: true
+classification: C. Tracking + along-track duplicate correction dominates
+eq34_gate: BLOCKED_EQ34_MODEL_PARAMETERS

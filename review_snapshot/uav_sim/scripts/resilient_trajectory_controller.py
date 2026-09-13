@@ -326,6 +326,44 @@ R17_1_SPEED_PROVENANCE_COLUMNS = (
     "thrust_limit_active", "thrust_rate_limit_active",
     "controller_dt_ms", "control_updated", "command_held",
 )
+R17_2_SPEED_DEMAND_COLUMNS = (
+    "mission_time", "ros_time", "uav_id", "V_ref", "V_ref_excel",
+    "V_actual", "v_ref_x", "v_ref_y", "v_ref_z",
+    "V_after_tracking", "V_after_formation", "V_after_velocity_feedback",
+    "V_after_base_clamp", "V_after_derivative_raw", "V_after_derivative",
+    "V_after_along_boost", "V_after_cross_boost", "V_before_clamp",
+    "V_after_clamp", "V_after_altitude", "V_after_slew",
+    "delta_V_tracking", "delta_V_formation", "delta_V_velocity",
+    "delta_V_base_clamp", "delta_V_derivative", "delta_V_derivative_clamp",
+    "delta_V_along", "delta_V_cross", "delta_V_final_clamp",
+    "delta_V_clamp", "delta_V_altitude", "delta_V_slew",
+    "tracking_error_x", "tracking_error_y", "tracking_error_z",
+    "tracking_term_x", "tracking_term_y", "tracking_term_z",
+    "formation_error_x", "formation_error_y", "formation_error_z",
+    "formation_term_x", "formation_term_y", "formation_term_z",
+    "velocity_error_x", "velocity_error_y", "velocity_error_z",
+    "velocity_term_x", "velocity_term_y", "velocity_term_z",
+    "derivative_raw_x", "derivative_raw_y", "derivative_raw_z",
+    "derivative_filtered_x", "derivative_filtered_y", "derivative_filtered_z",
+    "derivative_term_x", "derivative_term_y", "derivative_term_z",
+    "derivative_term_norm",
+    "along_error", "along_unit_x", "along_unit_y",
+    "along_term_x", "along_term_y", "along_term_z",
+    "along_term_norm",
+    "cross_error", "cross_unit_x", "cross_unit_y",
+    "cross_term_x", "cross_term_y", "cross_term_z",
+    "cross_term_norm",
+    "tracking_term_along", "formation_term_along", "velocity_term_along",
+    "tracking_error_along",
+    "derivative_term_along", "along_term_along", "cross_term_along",
+    "minimum_speed", "maximum_speed", "minimum_speed_clamp_active",
+    "maximum_speed_clamp_active", "speed_clamp_active",
+    "base_clamp_active", "derivative_clamp_active", "final_clamp_active",
+    "reconstructed_command_x", "reconstructed_command_y",
+    "reconstructed_command_z", "legacy_command_x", "legacy_command_y",
+    "legacy_command_z", "reconstruction_error_norm",
+    "altitude_integral_term_z", "slew_effect_norm", "reference_fresh",
+)
 
 # R10 formation-error provenance: per-edge forensic decomposition.  Rows are
 # buffered in memory and flushed once at shutdown (never from the 50 Hz
@@ -744,6 +782,9 @@ class ResilientTrajectoryController:
         self.r17_1_speed_provenance_enabled = bool(rospy.get_param(
             "~r17_1_speed_provenance_enabled", False))
         self.r17_1_speed_provenance_rows = []
+        self.r17_2_speed_demand_decomposition_enabled = bool(rospy.get_param(
+            "~r17_2_speed_demand_decomposition_enabled", False))
+        self.r17_2_speed_demand_rows = []
         self.paper_reference_graph_rows = []
         self.paper_edge_error_rows = []
         self.paper_link_weight_rows = []
@@ -1695,6 +1736,7 @@ class ResilientTrajectoryController:
                     self.paper_edge_error_rows = []
                     self.paper_link_weight_rows = []
                     self.r17_1_speed_provenance_rows = []
+                    self.r17_2_speed_demand_rows = []
                 if self.paper_rftcc_mode == PAPER_GRAPH_ONLY:
                     self.paper_graph_core = PaperGraphDiagnosticCore()
                 self.last_paper_graph_errors = [None] * len(UAV_NAMES)
@@ -3141,6 +3183,105 @@ class ResilientTrajectoryController:
         effective_formation_error, deadband_active, deadband_scale = (
             self._formation_deadband_vector(raw_formation_error)
         )
+        # R17.2 diagnostic reconstruction.  These vectors mirror the legacy
+        # command path but are never fed back into the controller.  The
+        # explicit base-clamp stage is important: cooperative_velocity_command
+        # applies a horizontal clamp before derivative/along/cross additions.
+        r17_2_v_ref = tuple(float(value) for value in guidance_velocity)
+        r17_2_tracking_error = tuple(
+            float(actual_position[axis]) - float(reference_position[axis])
+            for axis in range(3)
+        )
+        r17_2_formation_error = tuple(
+            float(value) for value in effective_formation_error
+        )
+        r17_2_velocity_error = tuple(
+            float(actual_velocity[axis]) - float(guidance_velocity[axis])
+            for axis in range(3)
+        )
+        r17_2_tracking_term = (0.0, 0.0, 0.0)
+        r17_2_formation_term = (0.0, 0.0, 0.0)
+        r17_2_velocity_term = (0.0, 0.0, 0.0)
+        r17_2_derivative_term = (0.0, 0.0, 0.0)
+        r17_2_derivative_raw = (0.0, 0.0, 0.0)
+        r17_2_derivative_filtered = (0.0, 0.0, 0.0)
+        r17_2_along_term = (0.0, 0.0, 0.0)
+        r17_2_cross_term = (0.0, 0.0, 0.0)
+        r17_2_along_error = 0.0
+        r17_2_cross_error = 0.0
+        r17_2_along_unit = (float("nan"), float("nan"))
+        r17_2_cross_unit = (float("nan"), float("nan"))
+        r17_2_after_tracking = r17_2_v_ref
+        r17_2_after_formation = r17_2_v_ref
+        r17_2_after_velocity = r17_2_v_ref
+        r17_2_after_base_clamp = r17_2_v_ref
+        r17_2_after_derivative_raw = r17_2_v_ref
+        r17_2_after_derivative = r17_2_v_ref
+        r17_2_after_along = r17_2_v_ref
+        r17_2_after_cross = r17_2_v_ref
+        r17_2_before_clamp = r17_2_v_ref
+        r17_2_after_clamp = r17_2_v_ref
+        r17_2_base_clamp_active = False
+        r17_2_derivative_clamp_active = False
+        r17_2_final_clamp_active = False
+        r17_2_min_clamp_active = False
+        r17_2_max_clamp_active = False
+
+        def r17_2_horizontal_clamp(command):
+            command = tuple(float(value) for value in command)
+            horizontal = math.hypot(command[0], command[1])
+            if horizontal <= 1.0e-9:
+                return command, False, False, False
+            limited = clamp(horizontal, self.minimum_speed,
+                            self.maximum_speed)
+            minimum_active = horizontal < self.minimum_speed - 1.0e-12
+            maximum_active = horizontal > self.maximum_speed + 1.0e-12
+            if not (minimum_active or maximum_active):
+                return command, False, False, False
+            scale = limited / horizontal
+            return (
+                command[0] * scale, command[1] * scale, command[2]
+            ), True, minimum_active, maximum_active
+
+        if mode != MODE_FEEDFORWARD:
+            position_gains = (
+                self.position_gain, self.position_gain,
+                self.vertical_position_gain,
+            )
+            velocity_gains = (
+                self.velocity_gain, self.velocity_gain,
+                self.vertical_velocity_gain,
+            )
+            r17_2_tracking_term = tuple(
+                -position_gains[axis] * r17_2_tracking_error[axis]
+                for axis in range(3)
+            )
+            r17_2_formation_term = tuple(
+                -position_gains[axis] * self.formation_gain
+                * formation_scale * r17_2_formation_error[axis]
+                for axis in range(3)
+            )
+            r17_2_velocity_term = tuple(
+                -velocity_gains[axis] * r17_2_velocity_error[axis]
+                for axis in range(3)
+            )
+            r17_2_after_tracking = tuple(
+                r17_2_v_ref[axis] + r17_2_tracking_term[axis]
+                for axis in range(3)
+            )
+            r17_2_after_formation = tuple(
+                r17_2_after_tracking[axis] + r17_2_formation_term[axis]
+                for axis in range(3)
+            )
+            r17_2_after_velocity = tuple(
+                r17_2_after_formation[axis] + r17_2_velocity_term[axis]
+                for axis in range(3)
+            )
+            r17_2_after_base_clamp, r17_2_base_clamp_active, base_min, base_max = (
+                r17_2_horizontal_clamp(r17_2_after_velocity)
+            )
+            r17_2_min_clamp_active = r17_2_min_clamp_active or base_min
+            r17_2_max_clamp_active = r17_2_max_clamp_active or base_max
         _, _, formation_error = cooperative_velocity_command(
             reference_position,
             reference_velocity,
@@ -3255,6 +3396,22 @@ class ResilientTrajectoryController:
                 actual_velocity,
                 guidance_velocity,
             )
+            r17_2_derivative_term = (
+                -float(derivative_damping[0]),
+                -float(derivative_damping[1]),
+                0.0,
+            )
+            derivative_diag_r17_2 = self.last_velocity_derivative_diagnostics[index]
+            r17_2_derivative_raw = tuple(
+                float(value) for value in derivative_diag_r17_2["raw"]
+            )
+            r17_2_derivative_filtered = tuple(
+                float(value) for value in derivative_diag_r17_2["filtered"]
+            )
+            r17_2_after_derivative_raw = tuple(
+                r17_2_after_base_clamp[axis] + r17_2_derivative_term[axis]
+                for axis in range(3)
+            )
 
             velocity_command = list(velocity_command)
             velocity_command[0] -= derivative_damping[0]
@@ -3282,6 +3439,15 @@ class ResilientTrajectoryController:
                 velocity_command[1] *= scale
 
             velocity_command = tuple(velocity_command)
+            r17_2_after_derivative = tuple(velocity_command)
+            r17_2_derivative_clamp_active = (
+                horizontal_speed > 1.0e-9
+                and (minimum_speed_clamp_active or maximum_speed_clamp_active)
+            )
+            r17_2_min_clamp_active = (
+                r17_2_min_clamp_active or minimum_speed_clamp_active)
+            r17_2_max_clamp_active = (
+                r17_2_max_clamp_active or maximum_speed_clamp_active)
 
         if mode == MODE_FEEDFORWARD:
             velocity_command_raw = tuple(velocity_command)
@@ -3317,6 +3483,34 @@ class ResilientTrajectoryController:
                     * cross_unit[axis]
                     for axis in range(2)
                 )
+                r17_2_along_unit = tuple(float(value) for value in along_unit)
+                r17_2_cross_unit = tuple(float(value) for value in cross_unit)
+                r17_2_along_error = float(along_error)
+                r17_2_cross_error = float(cross_error)
+                r17_2_along_term = (
+                    -self.along_track_position_boost * along_error * along_unit[0],
+                    -self.along_track_position_boost * along_error * along_unit[1],
+                    0.0,
+                )
+                r17_2_cross_term = (
+                    -self.cross_track_position_boost * cross_error * cross_unit[0],
+                    -self.cross_track_position_boost * cross_error * cross_unit[1],
+                    0.0,
+                )
+                r17_2_after_along = tuple(
+                    r17_2_after_derivative[axis] + r17_2_along_term[axis]
+                    for axis in range(3)
+                )
+                r17_2_after_cross = tuple(
+                    r17_2_after_along[axis] + r17_2_cross_term[axis]
+                    for axis in range(3)
+                )
+                r17_2_before_clamp = r17_2_after_cross
+                r17_2_after_clamp, r17_2_final_clamp_active, final_min, final_max = (
+                    r17_2_horizontal_clamp(r17_2_before_clamp)
+                )
+                r17_2_min_clamp_active = r17_2_min_clamp_active or final_min
+                r17_2_max_clamp_active = r17_2_max_clamp_active or final_max
                 velocity_command = list(velocity_command)
                 for axis in range(2):
                     velocity_command[axis] -= (
@@ -3347,6 +3541,11 @@ class ResilientTrajectoryController:
                     velocity_command[0] *= scale
                     velocity_command[1] *= scale
                 velocity_command = tuple(velocity_command)
+        else:
+            r17_2_after_along = r17_2_after_derivative
+            r17_2_after_cross = r17_2_after_derivative
+            r17_2_before_clamp = r17_2_after_derivative
+            r17_2_after_clamp = r17_2_after_derivative
         integral_correction = self._altitude_integral_correction(
             index,
             sim_time,
@@ -3359,6 +3558,152 @@ class ResilientTrajectoryController:
         velocity_command_raw_r15 = velocity_command
         velocity_command, r15_slew_diag = self._apply_velocity_command_slew(
             index, velocity_command, sim_time, controller_dt_ms)
+
+        # Complete the R17.2 diagnostic chain after the unchanged legacy
+        # command path has finished.  The altitude-integral and optional slew
+        # stages are included explicitly so the reconstruction gate compares
+        # against the exact command actually handed to the attitude adapter.
+        r17_2_altitude_term = (0.0, 0.0, -float(integral_correction))
+        r17_2_after_altitude = tuple(
+            r17_2_after_clamp[axis] + r17_2_altitude_term[axis]
+            for axis in range(3)
+        )
+        r17_2_after_slew = tuple(float(value) for value in velocity_command)
+        r17_2_reconstruction_error = math.sqrt(sum(
+            (r17_2_after_slew[axis] - r17_2_after_altitude[axis]) ** 2
+            for axis in range(3)
+        ))
+        r17_2_speed = lambda vector: math.hypot(
+            float(vector[0]), float(vector[1]))
+        r17_2_v = {
+            "V_ref": r17_2_speed(r17_2_v_ref),
+            "V_ref_excel": float(reference["V"]),
+            "V_actual": math.hypot(
+                float(actual_velocity[0]), float(actual_velocity[1])),
+            "v_ref_x": r17_2_v_ref[0], "v_ref_y": r17_2_v_ref[1],
+            "v_ref_z": r17_2_v_ref[2],
+            "V_after_tracking": r17_2_speed(r17_2_after_tracking),
+            "V_after_formation": r17_2_speed(r17_2_after_formation),
+            "V_after_velocity_feedback": r17_2_speed(r17_2_after_velocity),
+            "V_after_base_clamp": r17_2_speed(r17_2_after_base_clamp),
+            "V_after_derivative_raw": r17_2_speed(r17_2_after_derivative_raw),
+            "V_after_derivative": r17_2_speed(r17_2_after_derivative),
+            "V_after_along_boost": r17_2_speed(r17_2_after_along),
+            "V_after_cross_boost": r17_2_speed(r17_2_after_cross),
+            "V_before_clamp": r17_2_speed(r17_2_before_clamp),
+            "V_after_clamp": r17_2_speed(r17_2_after_clamp),
+            "V_after_altitude": r17_2_speed(r17_2_after_altitude),
+            "V_after_slew": r17_2_speed(r17_2_after_slew),
+        }
+        r17_2_v.update({
+            "delta_V_tracking": r17_2_v["V_after_tracking"] - r17_2_v["V_ref"],
+            "delta_V_formation": r17_2_v["V_after_formation"] - r17_2_v["V_after_tracking"],
+            "delta_V_velocity": r17_2_v["V_after_velocity_feedback"] - r17_2_v["V_after_formation"],
+            "delta_V_base_clamp": r17_2_v["V_after_base_clamp"] - r17_2_v["V_after_velocity_feedback"],
+            "delta_V_derivative": r17_2_v["V_after_derivative_raw"] - r17_2_v["V_after_base_clamp"],
+            "delta_V_derivative_clamp": r17_2_v["V_after_derivative"] - r17_2_v["V_after_derivative_raw"],
+            "delta_V_along": r17_2_v["V_after_along_boost"] - r17_2_v["V_after_derivative"],
+            "delta_V_cross": r17_2_v["V_after_cross_boost"] - r17_2_v["V_after_along_boost"],
+            "delta_V_final_clamp": r17_2_v["V_after_clamp"] - r17_2_v["V_before_clamp"],
+            "delta_V_clamp": (
+                r17_2_v["V_after_base_clamp"] - r17_2_v["V_after_velocity_feedback"]
+                + r17_2_v["V_after_derivative"] - r17_2_v["V_after_derivative_raw"]
+                + r17_2_v["V_after_clamp"] - r17_2_v["V_before_clamp"]
+            ),
+            "delta_V_altitude": r17_2_v["V_after_altitude"] - r17_2_v["V_after_clamp"],
+            "delta_V_slew": r17_2_v["V_after_slew"] - r17_2_v["V_after_altitude"],
+        })
+
+        def r17_2_along_projection(vector):
+            if not all(math.isfinite(value) for value in r17_2_along_unit):
+                return float("nan")
+            return (float(vector[0]) * r17_2_along_unit[0]
+                    + float(vector[1]) * r17_2_along_unit[1])
+
+        r17_2_record = dict(r17_2_v)
+        r17_2_record.update({
+            "mission_time": float(sim_time), "ros_time": now.to_sec(),
+            "uav_id": index + 1,
+            "tracking_error_x": r17_2_tracking_error[0],
+            "tracking_error_y": r17_2_tracking_error[1],
+            "tracking_error_z": r17_2_tracking_error[2],
+            "tracking_term_x": r17_2_tracking_term[0],
+            "tracking_term_y": r17_2_tracking_term[1],
+            "tracking_term_z": r17_2_tracking_term[2],
+            "tracking_term_norm": math.sqrt(sum(
+                value * value for value in r17_2_tracking_term)),
+            "formation_error_x": r17_2_formation_error[0],
+            "formation_error_y": r17_2_formation_error[1],
+            "formation_error_z": r17_2_formation_error[2],
+            "formation_term_x": r17_2_formation_term[0],
+            "formation_term_y": r17_2_formation_term[1],
+            "formation_term_z": r17_2_formation_term[2],
+            "formation_term_norm": math.sqrt(sum(
+                value * value for value in r17_2_formation_term)),
+            "velocity_error_x": r17_2_velocity_error[0],
+            "velocity_error_y": r17_2_velocity_error[1],
+            "velocity_error_z": r17_2_velocity_error[2],
+            "velocity_term_x": r17_2_velocity_term[0],
+            "velocity_term_y": r17_2_velocity_term[1],
+            "velocity_term_z": r17_2_velocity_term[2],
+            "velocity_term_norm": math.sqrt(sum(
+                value * value for value in r17_2_velocity_term)),
+            "derivative_raw_x": r17_2_derivative_raw[0],
+            "derivative_raw_y": r17_2_derivative_raw[1],
+            "derivative_raw_z": r17_2_derivative_raw[2],
+            "derivative_filtered_x": r17_2_derivative_filtered[0],
+            "derivative_filtered_y": r17_2_derivative_filtered[1],
+            "derivative_filtered_z": r17_2_derivative_filtered[2],
+            "derivative_term_x": r17_2_derivative_term[0],
+            "derivative_term_y": r17_2_derivative_term[1],
+            "derivative_term_z": r17_2_derivative_term[2],
+            "derivative_term_norm": math.sqrt(sum(
+                value * value for value in r17_2_derivative_term)),
+            "along_error": r17_2_along_error,
+            "along_unit_x": r17_2_along_unit[0],
+            "along_unit_y": r17_2_along_unit[1],
+            "along_term_x": r17_2_along_term[0],
+            "along_term_y": r17_2_along_term[1],
+            "along_term_z": r17_2_along_term[2],
+            "along_term_norm": math.sqrt(sum(
+                value * value for value in r17_2_along_term)),
+            "cross_error": r17_2_cross_error,
+            "cross_unit_x": r17_2_cross_unit[0],
+            "cross_unit_y": r17_2_cross_unit[1],
+            "cross_term_x": r17_2_cross_term[0],
+            "cross_term_y": r17_2_cross_term[1],
+            "cross_term_z": r17_2_cross_term[2],
+            "cross_term_norm": math.sqrt(sum(
+                value * value for value in r17_2_cross_term)),
+            "tracking_term_along": r17_2_along_projection(r17_2_tracking_term),
+            "tracking_error_along": r17_2_along_projection(r17_2_tracking_error),
+            "formation_term_along": r17_2_along_projection(r17_2_formation_term),
+            "velocity_term_along": r17_2_along_projection(r17_2_velocity_term),
+            "derivative_term_along": r17_2_along_projection(r17_2_derivative_term),
+            "along_term_along": r17_2_along_projection(r17_2_along_term),
+            "cross_term_along": r17_2_along_projection(r17_2_cross_term),
+            "minimum_speed": self.minimum_speed,
+            "maximum_speed": self.maximum_speed,
+            "minimum_speed_clamp_active": int(r17_2_min_clamp_active),
+            "maximum_speed_clamp_active": int(r17_2_max_clamp_active),
+            "speed_clamp_active": int(
+                r17_2_min_clamp_active or r17_2_max_clamp_active),
+            "base_clamp_active": int(r17_2_base_clamp_active),
+            "derivative_clamp_active": int(r17_2_derivative_clamp_active),
+            "final_clamp_active": int(r17_2_final_clamp_active),
+            "reconstructed_command_x": r17_2_after_altitude[0],
+            "reconstructed_command_y": r17_2_after_altitude[1],
+            "reconstructed_command_z": r17_2_after_altitude[2],
+            "legacy_command_x": r17_2_after_slew[0],
+            "legacy_command_y": r17_2_after_slew[1],
+            "legacy_command_z": r17_2_after_slew[2],
+            "reconstruction_error_norm": r17_2_reconstruction_error,
+            "altitude_integral_term_z": r17_2_altitude_term[2],
+            "slew_effect_norm": float(r15_slew_diag.get("delta_norm", 0.0))
+            if r15_slew_diag.get("active", False) else 0.0,
+            "reference_fresh": int(bool(reference_fresh)),
+        })
+        self._record_r17_2_speed_demand(r17_2_record)
 
         actual_speed, actual_chi, actual_gamma, actual_roll, actual_alpha = (
             self._actual_angles(pose, actual_velocity)
@@ -4552,6 +4897,18 @@ class ResilientTrajectoryController:
             if len(self.r17_1_speed_provenance_rows) > 100000:
                 del self.r17_1_speed_provenance_rows[:-100000]
 
+    def _record_r17_2_speed_demand(self, values):
+        """Buffer opt-in stage-by-stage speed-demand decomposition."""
+        if (not self.r17_2_speed_demand_decomposition_enabled
+                or not self.experiment_active):
+            return
+        row = [values.get(name, float("nan"))
+               for name in R17_2_SPEED_DEMAND_COLUMNS]
+        with self.timing_rows_lock:
+            self.r17_2_speed_demand_rows.append(row)
+            if len(self.r17_2_speed_demand_rows) > 100000:
+                del self.r17_2_speed_demand_rows[:-100000]
+
     def _record_r9_control_hold(self, index, now, sim_time,
                                 controller_dt_ms, target):
         """Record a republished command without changing its control value."""
@@ -5417,6 +5774,8 @@ class ResilientTrajectoryController:
                 paper_link_weight_rows = list(self.paper_link_weight_rows)
                 r17_1_speed_provenance_rows = list(
                     self.r17_1_speed_provenance_rows)
+                r17_2_speed_demand_rows = list(
+                    self.r17_2_speed_demand_rows)
                 r12_coherent_rows = list(self.r12_coherent_rows)
                 r12_compute_rows = list(self.r12_compute_rows)
                 r12_publish_rows = list(self.r12_publish_rows)
@@ -5537,6 +5896,15 @@ class ResilientTrajectoryController:
                     writer = csv.writer(stream)
                     writer.writerow(R17_1_SPEED_PROVENANCE_COLUMNS)
                     writer.writerows(r17_1_speed_provenance_rows)
+            if self.r17_2_speed_demand_decomposition_enabled:
+                decomposition_path = os.path.join(
+                    self.timing_output_dir,
+                    "r17_2_speed_demand_decomposition.csv")
+                with open(decomposition_path, "w", newline="",
+                          encoding="utf-8") as stream:
+                    writer = csv.writer(stream)
+                    writer.writerow(R17_2_SPEED_DEMAND_COLUMNS)
+                    writer.writerows(r17_2_speed_demand_rows)
             if self.r10_diagnostics_enabled:
                 for filename, columns, diagnostic_rows in (
                         ("formation_edge_diagnostics.csv",

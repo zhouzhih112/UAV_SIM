@@ -719,6 +719,8 @@ class PaperExperiment:
                 "~paper_rftcc_mode", "OFF")).strip().upper(),
             "r17_1_speed_provenance_enabled": bool(rospy.get_param(
                 "~r17_1_speed_provenance_enabled", False)),
+            "r17_2_speed_demand_decomposition_enabled": bool(rospy.get_param(
+                "~r17_2_speed_demand_decomposition_enabled", False)),
             "r13_control_chain_diagnostics_enabled": bool(rospy.get_param(
                 "~r13_control_chain_diagnostics_enabled", False)),
             "r14_velocity_command_diagnostics_enabled": bool(rospy.get_param(

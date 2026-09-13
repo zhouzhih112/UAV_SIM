@@ -1,0 +1,73 @@
+{
+  "classification": "C. Tracking + along-track duplicate correction dominates",
+  "pooled": {
+    "tracking": {
+      "n": 1801,
+      "mean_delta_V": -1.563434766509361,
+      "rms_delta_V": 1.567277368138062,
+      "p95_abs_delta_V": 1.7012235380167926,
+      "max_abs_delta_V": 1.728209951947072,
+      "negative_fraction": 1.0
+    },
+    "formation": {
+      "n": 1801,
+      "mean_delta_V": 0.00016787320941386613,
+      "rms_delta_V": 0.004125529777984521,
+      "p95_abs_delta_V": 0.007881021547994749,
+      "max_abs_delta_V": 0.016911690020828374,
+      "negative_fraction": 0.49139367018323155
+    },
+    "velocity": {
+      "n": 1801,
+      "mean_delta_V": -0.0138355485038614,
+      "rms_delta_V": 0.21611674244170964,
+      "p95_abs_delta_V": 0.4098809745172538,
+      "max_abs_delta_V": 0.47170325844180994,
+      "negative_fraction": 0.614658523042754
+    },
+    "derivative": {
+      "n": 1801,
+      "mean_delta_V": 0.0017829703294717696,
+      "rms_delta_V": 0.002585565931432754,
+      "p95_abs_delta_V": 0.005278224255803821,
+      "max_abs_delta_V": 0.006879490412922351,
+      "negative_fraction": 0.14547473625763466
+    },
+    "along": {
+      "n": 1801,
+      "mean_delta_V": -1.9925880121895305,
+      "rms_delta_V": 1.9974660923760312,
+      "p95_abs_delta_V": 2.1677386097863955,
+      "max_abs_delta_V": 2.2022011156324695,
+      "negative_fraction": 1.0
+    },
+    "cross": {
+      "n": 1801,
+      "mean_delta_V": 0.0015577411169509642,
+      "rms_delta_V": 0.0015600359000374497,
+      "p95_abs_delta_V": 0.0017111309614534775,
+      "max_abs_delta_V": 0.0017503209259075447,
+      "negative_fraction": 0.0
+    },
+    "clamp": {
+      "n": 1801,
+      "mean_delta_V": 1.292583458822275,
+      "rms_delta_V": 1.3965365443035465,
+      "p95_abs_delta_V": 1.7897678952971763,
+      "max_abs_delta_V": 1.8907469278557798,
+      "negative_fraction": 0.003886729594669628
+    }
+  },
+  "duplicate": {
+    "corr_tracking_term_along_vs_along_term": 1.0,
+    "corr_tracking_error_along_vs_along_error": 1.0,
+    "duplicate_share": 0.9961243424148144,
+    "total_negative_reduction": 3.569858327202753
+  },
+  "reconstruction_gate": {
+    "max": 5.347542221830668e-15,
+    "p99": 3.5596458096434965e-15,
+    "threshold": 1e-05,
+    "pass": true
+  }
+}
