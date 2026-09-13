@@ -1,0 +1,7 @@
+run_id: "r17_3_along_boost_off_p80_seed13_30s"
+success: true
+classification: "D. Along-track boost removal causes unacceptable tracking degradation"
+gates: {"R17.2": {"max": 5.347542221830668e-15, "p99": 3.5596458096434965e-15, "threshold": 1e-05, "pass": true, "along_term_max": 2.2024576210488687, "along_term_zero": false}, "R17.3": {"max": 0.0, "p99": 0.0, "threshold": 1e-05, "pass": true, "along_term_max": 0.0, "along_term_zero": true}}
+along_track_position_boost: 0.0
+baseline_run: "/home/lu/uav_sim_results/r17_2_speed_demand_decomposition_p80_seed13_30s_retry"
+ablation_run: "/home/lu/uav_sim_results/r17_3_along_boost_off_p80_seed13_30s"

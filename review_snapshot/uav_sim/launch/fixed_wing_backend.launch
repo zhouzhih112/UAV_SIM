@@ -51,6 +51,9 @@
   <arg name="paper_rftcc_mode" default="OFF" />
   <arg name="r17_1_speed_provenance_enabled" default="false" />
   <arg name="r17_2_speed_demand_decomposition_enabled" default="false" />
+  <!-- R17.3 single-factor ablation override.  The production default stays
+       at 0.28; formal runs may pass 0.0 without changing any other gain. -->
+  <arg name="along_track_position_boost" default="0.28" />
   <arg name="dt_speed_test_mode" default="OFF" />
   <arg name="dt_thrust_trim_norm" default="0.369" />
   <arg name="dt_thrust_gain" default="0.028" />
@@ -270,7 +273,7 @@
     <param name="velocity_derivative_limit" value="5.0" />
     <!-- Axis-specific authority reduces speed-loop phase displacement while
          keeping the lateral increment small enough to avoid roll sway. -->
-    <param name="along_track_position_boost" value="0.28" />
+    <param name="along_track_position_boost" value="$(arg along_track_position_boost)" />
     <param name="cross_track_position_boost" value="0.08" />
     <param name="vertical_position_gain" value="0.40" />
     <param name="vertical_velocity_gain" value="0.75" />

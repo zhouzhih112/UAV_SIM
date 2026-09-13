@@ -715,6 +715,8 @@ class PaperExperiment:
                 "~velocity_gain", 0.65)),
             "formation_gain": float(rospy.get_param(
                 "~formation_gain", 0.30)),
+            "along_track_position_boost": float(rospy.get_param(
+                "~along_track_position_boost", 0.28)),
             "paper_rftcc_mode": str(rospy.get_param(
                 "~paper_rftcc_mode", "OFF")).strip().upper(),
             "r17_1_speed_provenance_enabled": bool(rospy.get_param(

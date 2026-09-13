@@ -1,0 +1,57 @@
+R17.3 ALONG-TRACK BOOST ABLATION RUNTIME PROVENANCE
+
+run_id: r17_3_along_boost_off_p80_seed13_30s
+scenario: nominal
+seed: 13
+duration: 30 s formal window
+source/controller/publisher: 80 / 50 / 50 Hz
+state consumption: LATEST_VALID_SNAPSHOT
+paper mode: PAPER_GRAPH_ONLY
+DoS: OFF
+Fault: OFF
+LSTM: OFF
+R12: OFF
+R13 control-law override: OFF (diagnostic recording enabled)
+R14 override: OFF
+R15 slew: OFF
+R16 deadband: OFF
+Eq34: BLOCKED
+
+single-factor parameter override:
+along_track_position_boost: 0.0
+legacy/default along_track_position_boost: 0.28
+
+pre-run command: git status --short --branch
+## review/paper-rftcc-alignment-r17...origin/review/paper-rftcc-alignment-r17
+ M uav_sim/launch/fixed_wing_backend.launch
+ M uav_sim/launch/paper_experiment.launch
+ M uav_sim/scripts/paper_experiment.py
+
+pre-run command: git rev-parse HEAD
+dc3c5b1269f1b9df8e93996f2380ba0a38b3bac3
+
+runtime command: rospack find uav_sim
+/tmp/r17_catkin_ws/src/uav_sim
+
+runtime command: rosnode info /resilient_trajectory_controller
+Node [/resilient_trajectory_controller]
+Publications:
+ * /rosout [rosgraph_msgs/Log]
+
+Subscriptions:
+ * /clock [rosgraph_msgs/Clock]
+
+Services:
+ * /resilient_trajectory_controller/get_loggers
+ * /resilient_trajectory_controller/set_logger_level
+
+contacting node http://localhost:45699/ ...
+Pid: 392537
+Connections:
+ * topic: /rosout
+    * to: /rosout
+    * direction: outbound
+
+roslaunch_exit_code: 0
+launch_log: /tmp/r17_3_along_boost_off_p80_seed13_30s_roslaunch.log
+runtime package source: /tmp/uav_window_review/review_snapshot/uav_sim

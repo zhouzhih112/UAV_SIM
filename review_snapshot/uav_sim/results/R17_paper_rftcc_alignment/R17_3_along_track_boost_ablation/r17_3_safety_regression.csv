@@ -1,0 +1,3 @@
+scenario,rows,nan_inf_count,legacy_thrust_saturation_fraction,bank_command_exact_available,run_manifest_success
+R17.2,5509,0,0.0,0,True
+R17.3,5457,0,0.0,1,True
