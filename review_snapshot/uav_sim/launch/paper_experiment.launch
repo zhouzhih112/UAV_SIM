@@ -6,6 +6,8 @@
   <arg name="paper_rftcc_mode" default="OFF" />
   <arg name="r17_1_speed_provenance_enabled" default="false" />
   <arg name="r17_2_speed_demand_decomposition_enabled" default="false" />
+  <!-- R17.5 2-D gain sweep override. Production default remains 0.22. -->
+  <arg name="position_gain" default="0.22" />
   <arg name="along_track_position_boost" default="0.28" />
   <arg name="seed" default="1" />
   <arg name="run_id" default="manual_run" />
@@ -163,6 +165,7 @@
          value="$(arg r17_1_speed_provenance_enabled)" />
     <arg name="r17_2_speed_demand_decomposition_enabled"
          value="$(arg r17_2_speed_demand_decomposition_enabled)" />
+    <arg name="position_gain" value="$(arg position_gain)" />
     <arg name="along_track_position_boost"
          value="$(arg along_track_position_boost)" />
     <arg name="record_gazebo_actual" value="false" />
@@ -192,6 +195,7 @@
            value="$(arg r17_1_speed_provenance_enabled)" />
     <param name="r17_2_speed_demand_decomposition_enabled"
            value="$(arg r17_2_speed_demand_decomposition_enabled)" />
+    <param name="position_gain" value="$(arg position_gain)" />
     <param name="along_track_position_boost"
            value="$(arg along_track_position_boost)" />
     <param name="seed" value="$(arg seed)" />

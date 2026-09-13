@@ -51,6 +51,8 @@
   <arg name="paper_rftcc_mode" default="OFF" />
   <arg name="r17_1_speed_provenance_enabled" default="false" />
   <arg name="r17_2_speed_demand_decomposition_enabled" default="false" />
+  <!-- R17.5 2-D gain sweep override. Production default remains 0.22. -->
+  <arg name="position_gain" default="0.22" />
   <!-- R17.3 single-factor ablation override.  The production default stays
        at 0.28; formal runs may pass 0.0 without changing any other gain. -->
   <arg name="along_track_position_boost" default="0.28" />
@@ -266,7 +268,7 @@
     <!-- ULog error decomposition showed 3 to 6 m along/cross-track phase lag.
          These gains increase position authority and damping together, while
          retaining the existing bank/rate limits that prevent lateral sway. -->
-    <param name="position_gain" value="0.22" />
+    <param name="position_gain" value="$(arg position_gain)" />
     <param name="velocity_gain" value="$(arg velocity_gain)" />
     <param name="velocity_derivative_gain" value="$(arg velocity_derivative_gain)" />
     <param name="velocity_derivative_filter" value="0.85" />

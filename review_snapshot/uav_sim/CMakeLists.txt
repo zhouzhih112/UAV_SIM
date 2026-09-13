@@ -191,6 +191,8 @@ catkin_install_python(PROGRAMS
   scripts/analyze_r17_3_along_boost_ablation.py
   scripts/analyze_r17_4_along_gain_sweep.py
   scripts/run_r17_4_along_gain_sweep.sh
+  scripts/analyze_r17_5_position_along_2d_sweep.py
+  scripts/run_r17_5_position_along_2d_sweep.sh
   scripts/record_raw_state_chain_r11.py
   scripts/record_ingress_pipeline_r11e.py
   scripts/plot_state_chain_v6.py
