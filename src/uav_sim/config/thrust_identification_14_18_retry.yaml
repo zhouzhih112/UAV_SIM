@@ -1,0 +1,32 @@
+# Phase 3.12 retry: bounded 14--18 m/s identification without the
+# low-thrust points that triggered the one-way safety latch in the first run.
+# This file is separate from the original schedule and does not alter any
+# controller, Excel workbook, fault, DoS, or LSTM configuration.
+target_uav_id: 1
+trim: 0.369
+safe_thrust_bounds: [0.245, 0.45]
+fixed_bank: 0.0
+safety:
+  maximum_abs_roll: 0.18
+  maximum_abs_pitch: 0.18
+  maximum_abs_gamma: 0.12
+  minimum_speed: 13.5
+  maximum_speed: 22.0
+  maximum_altitude_deviation: 6.0
+segments:
+  # The first three holds reproduce the observed safe low-speed region.
+  - {id: hold_030, kind: sweep, start: 0.0, end: 10.0, thrust: 0.300}
+  - {id: hold_028, kind: sweep, start: 10.0, end: 20.0, thrust: 0.280}
+  - {id: hold_026, kind: sweep, start: 20.0, end: 30.0, thrust: 0.260}
+  - {id: hold_0245, kind: sweep, start: 30.0, end: 40.0, thrust: 0.245}
+  # Bounded upward steps probe dynamic authority toward 18 m/s.
+  - {id: step_026, kind: step, start: 40.0, end: 45.0, thrust: 0.260}
+  - {id: step_028, kind: step, start: 45.0, end: 50.0, thrust: 0.280}
+  - {id: step_030, kind: step, start: 50.0, end: 55.0, thrust: 0.300}
+  - {id: step_032, kind: step, start: 55.0, end: 60.0, thrust: 0.320}
+  - {id: step_034, kind: step, start: 60.0, end: 65.0, thrust: 0.340}
+  - {id: step_032_return, kind: step, start: 65.0, end: 70.0, thrust: 0.320}
+  - {id: step_030_return, kind: step, start: 70.0, end: 75.0, thrust: 0.300}
+  - {id: step_028_return, kind: step, start: 75.0, end: 80.0, thrust: 0.280}
+  - {id: step_030_final, kind: step, start: 80.0, end: 85.0, thrust: 0.300}
+  - {id: final_032, kind: trim, start: 85.0, end: 90.0, thrust: 0.320}

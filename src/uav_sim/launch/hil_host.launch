@@ -1,0 +1,35 @@
+<launch>
+  <!-- Four-board HIL entry point.  SHADOW is the safe default: all boards run
+       the controller, but their commands are not forwarded to PX4. -->
+  <arg name="excel_path"
+       default="$(find uav_sim)/data/UAV_dataset_4uav_ros_vtol_combined.xlsx" />
+  <arg name="gazebo_gui" default="true" />
+  <arg name="scenario" default="combined" />
+  <arg name="hil_execution_mode" default="hil4_shadow" />
+  <arg name="scenario_config"
+       default="$(find uav_sim)/config/paper_scenarios.yaml" />
+  <arg name="controller_common_config"
+       default="$(find uav_sim)/config/resilient_controller_common.yaml" />
+  <arg name="longitudinal_actuation_config"
+       default="$(find uav_sim)/config/longitudinal_actuation_phase313_all.yaml" />
+  <arg name="speed_actuation_mode" default="refined_identified" />
+  <arg name="r11c_state_source_mode" default="SOURCE_SIDE_FIXED" />
+  <arg name="r11c_source_feedback_rate" default="80.0" />
+
+  <!-- The existing GUI owns Excel replay and starts fixed_wing_backend.launch.
+       Passing hil_mode keeps one experiment scheduler for SIL and HIL. -->
+  <include file="$(find uav_sim)/launch/uav_excel_sim_gui.launch">
+    <arg name="excel_path" value="$(arg excel_path)" />
+    <arg name="gazebo_gui" value="$(arg gazebo_gui)" />
+    <arg name="paper_mode" value="true" />
+    <arg name="scenario" value="$(arg scenario)" />
+    <arg name="scenario_config" value="$(arg scenario_config)" />
+    <arg name="hil_mode" value="true" />
+    <arg name="hil_execution_mode" value="$(arg hil_execution_mode)" />
+    <arg name="controller_common_config" value="$(arg controller_common_config)" />
+    <arg name="longitudinal_actuation_config" value="$(arg longitudinal_actuation_config)" />
+    <arg name="speed_actuation_mode" value="$(arg speed_actuation_mode)" />
+    <arg name="r11c_state_source_mode" value="$(arg r11c_state_source_mode)" />
+    <arg name="r11c_source_feedback_rate" value="$(arg r11c_source_feedback_rate)" />
+  </include>
+</launch>

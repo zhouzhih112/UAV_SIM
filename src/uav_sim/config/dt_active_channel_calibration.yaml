@@ -1,0 +1,33 @@
+# DT ACTIVE channel model, derived offline by scripts/calibrate_dt_channels.py
+# from historical HIL shadow runs (dX2 = a + b*U regression, MATLAB section 10).
+#
+# a_nom is intentionally zero. The offline regression intercept is an absolute
+# trim-point offset (e.g. T ~ -0.83 at zero command), whereas the controller
+# inversion applies correction = (desired - a)/b as an incremental command on
+# top of the measured feedforward. Feeding the absolute intercept there would
+# add ~20 units of thrust and saturate the channel. Zero intercept keeps the
+# inversion incremental; the identified gains b_nom carry the calibration.
+#
+# psi2: R^2 = 0.95-0.96 across all four UAVs, adopted.
+# T:    Kept at placeholder 1.0. Although the offline regression gave b~0.04,
+#       the inverse divides by b, so that gain amplified corrections ~25x,
+#       drove thrust to 39.7 (peaks 70) and diverged the formation in the
+#       2026-12-01 ACTIVE run. Reverted until a trim-consistent model exists.
+# psi3: R^2 = 0.16-0.17 and inconsistent across runs, left at placeholder 1.0.
+#
+# Status: calibrated_active_candidate_psi2_only. Monitor psi2 saturation.
+
+a_nom:
+  - [0.0, 0.0, 0.0]
+  - [0.0, 0.0, 0.0]
+  - [0.0, 0.0, 0.0]
+  - [0.0, 0.0, 0.0]
+
+b_nom:
+  - [1.0, 51.537464617079905, 1.0]
+  - [1.0, 50.43858380974608, 1.0]
+  - [1.0, 50.35865670012236, 1.0]
+  - [1.0, 50.77868743416342, 1.0]
+
+source: scripts/calibrate_dt_channels.py offline regression 2026-12-01
+activation_status: calibrated_active_candidate_psi2_only

@@ -1,0 +1,19 @@
+host:
+  ip: 192.168.1.100
+  ros_master_uri: http://192.168.1.100:11311
+
+# Passwords are deliberately absent. SSH deployment must request them at
+# runtime and retain them only in process memory.
+boards:
+  - {ip: 192.168.1.105, uav_id: 0, uav_name: UAV1, username: nvidia, board_type: NVIDIA, namespace: /plane_0}
+  - {ip: 192.168.1.106, uav_id: 1, uav_name: UAV2, username: nvidia, board_type: NVIDIA, namespace: /plane_1}
+  - {ip: 192.168.1.103, uav_id: 2, uav_name: UAV3, username: nvidia, board_type: NVIDIA, namespace: /plane_2}
+  - {ip: 192.168.1.104, uav_id: 3, uav_name: UAV4, username: nvidia, board_type: NVIDIA, namespace: /plane_3}
+
+unassigned_ips: [192.168.1.101, 192.168.1.102]
+
+topics:
+  state_prefix: /hil/uav
+  neighbor_prefix: /uav_sim/network
+  update_rate: 50.0
+  link_timeout: 0.15

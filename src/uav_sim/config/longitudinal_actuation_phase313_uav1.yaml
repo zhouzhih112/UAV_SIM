@@ -1,0 +1,56 @@
+# Phase 3.13 refinement cycle 1, UAV1 gate.  UAV2--UAV4 deliberately retain
+# the Phase-3.12 inverse during this first A/B flight.
+speed_actuation_mode: refined_identified
+legacy_linear:
+  T_trim: 0.369
+  K_T_baseline: 0.028
+  thrust_limits: [0.08, 0.70]
+identified_inverse:
+  activated: true
+  validated_thrust_limits: [0.245, 0.340]
+  models:
+    - {T_trim: 0.2883, V_trim: 15.9257, pitch_trim: 0.01431, gamma_trim: -0.00423,
+       a0: 0.21904, b_u: 10.25686, b_V: -0.28160, b_pitch: -12.78108, b_gamma: 3.93326,
+       u_trim_coefficients_high_to_low: [0.0213778153530101, -0.0521303981722328], thrust_limits: [0.245, 0.340]}
+    - {T_trim: 0.2884, V_trim: 15.9299, pitch_trim: 0.01466, gamma_trim: -0.00383,
+       a0: 0.21532, b_u: 10.26752, b_V: -0.28607, b_pitch: -13.01433, b_gamma: 4.23883,
+       u_trim_coefficients_high_to_low: [0.0213778153530101, -0.0521303981722328], thrust_limits: [0.245, 0.340]}
+    - {T_trim: 0.2883, V_trim: 15.9257, pitch_trim: 0.01432, gamma_trim: -0.00405,
+       a0: 0.21842, b_u: 10.42143, b_V: -0.29214, b_pitch: -13.25228, b_gamma: 4.05369,
+       u_trim_coefficients_high_to_low: [0.0213778153530101, -0.0521303981722328], thrust_limits: [0.245, 0.340]}
+    - {T_trim: 0.2885, V_trim: 15.9343, pitch_trim: 0.01463, gamma_trim: -0.00402,
+       a0: 0.21380, b_u: 10.32963, b_V: -0.29092, b_pitch: -13.36605, b_gamma: 4.45555,
+       u_trim_coefficients_high_to_low: [0.0213778153530101, -0.0521303981722328], thrust_limits: [0.245, 0.340]}
+refined_identified:
+  activated: true
+  uav_ids: [1]
+  # Low-speed Phase-3.12 data plus the accepted Phase-3.8/3.9 and UAV4-repeat
+  # positive-thrust data.  The upper 0.43 bound is validated, not a physical
+  # saturation limit.  The negative bound remains unchanged.
+  models:
+    - &refined_uav1
+      {T_trim: 0.280, pitch_trim: 0.01431, gamma_trim: -0.00423,
+       b_pitch: -12.78108, b_gamma: 3.93326, K_res: 0.0,
+       u_trim_points: [[13.69, 0.245], [15.52, 0.260], [16.01, 0.280], [17.05, 0.320], [18.31, 0.330], [18.98, 0.350], [19.58, 0.370], [19.78, 0.390], [20.05, 0.410], [20.58, 0.430]],
+       b_u_points: [[14.75, 10.74], [16.25, 10.10], [17.75, 8.59], [19.00, 6.79]],
+       thrust_rate_limit_per_s: 0.0, thrust_limits: [0.245, 0.430]}
+    - {T_trim: 0.280, pitch_trim: 0.01466, gamma_trim: -0.00383,
+       b_pitch: -13.01433, b_gamma: 4.23883, K_res: 0.0,
+       u_trim_points: [[13.69, 0.245], [15.52, 0.260], [16.01, 0.280], [17.05, 0.320], [18.31, 0.330], [18.98, 0.350], [19.58, 0.370], [19.78, 0.390], [20.05, 0.410], [20.58, 0.430]],
+       b_u_points: [[14.75, 10.74], [16.25, 10.10], [17.75, 8.59], [19.00, 6.71]],
+       thrust_rate_limit_per_s: 0.0, thrust_limits: [0.245, 0.430]}
+    - {T_trim: 0.280, pitch_trim: 0.01432, gamma_trim: -0.00405,
+       b_pitch: -13.25228, b_gamma: 4.05369, K_res: 0.0,
+       u_trim_points: [[13.69, 0.245], [15.52, 0.260], [16.01, 0.280], [17.05, 0.320], [18.31, 0.330], [18.98, 0.350], [19.58, 0.370], [19.78, 0.390], [20.05, 0.410], [20.58, 0.430]],
+       b_u_points: [[14.75, 10.74], [16.25, 10.10], [17.75, 8.59], [19.00, 6.67]],
+       thrust_rate_limit_per_s: 0.0, thrust_limits: [0.245, 0.430]}
+    - {T_trim: 0.280, pitch_trim: 0.01463, gamma_trim: -0.00402,
+       b_pitch: -13.36605, b_gamma: 4.45555, K_res: 0.0,
+       u_trim_points: [[13.69, 0.245], [15.52, 0.260], [16.01, 0.280], [17.05, 0.320], [18.31, 0.330], [18.98, 0.350], [19.58, 0.370], [19.78, 0.390], [20.05, 0.410], [20.58, 0.430]],
+       b_u_points: [[14.75, 10.74], [16.25, 10.10], [17.75, 8.59], [19.00, 6.68]],
+       thrust_rate_limit_per_s: 0.0, thrust_limits: [0.245, 0.430]}
+longitudinal_command_governor:
+  activated: true
+  envelope_source: phase313_combined_identification
+  rate_limit_active: false
+  explicit_limit_logging: true

@@ -1,0 +1,299 @@
+<launch>
+  <arg name="world_name" />
+  <arg name="px4_root" default="$(env HOME)/PX4-Autopilot" />
+  <arg name="excel_path" default="$(find uav_sim)/data/UAV_dataset_4uav_ros_vtol_combined.xlsx" />
+  <!-- The Standard VTOL SDF contains its own z=0.246 m ground pose. -->
+  <arg name="ground_z" default="0.0" />
+  <arg name="gui" default="true" />
+  <arg name="update_rate" default="50.0" />
+  <!-- Optional state-chain timing output.  The controller buffers rows in
+       memory and writes once at shutdown; this does not affect the control
+       loop or the odom callback. -->
+  <arg name="timing_output_dir" default="" />
+  <arg name="r9_diagnostics_enabled" default="false" />
+  <arg name="r10_diagnostics_enabled" default="false" />
+  <arg name="r10_2_diagnostics_enabled" default="false" />
+  <!-- R11-A: standalone raw state-chain recorder (Gazebo -> PX4 -> MAVROS ->
+       controller raw -> formation error).  Diagnostic-only; default off. -->
+  <arg name="r11_diagnostics_enabled" default="false" />
+  <!-- R11-B diagnostic/fix switch. OFF is the frozen legacy behavior. -->
+  <arg name="r11_state_fix_mode" default="OFF" />
+  <arg name="r11_state_resample_delay" default="0.009" />
+  <arg name="r11_state_history_size" default="4" />
+  <!-- R11-C source-side transport switch. Default OFF is behavior-identical
+       to the current 50 Hz LOCAL_POSITION_NED pipeline. -->
+  <arg name="r11c_state_source_mode" default="OFF" />
+  <arg name="r11c_source_feedback_rate" default="125.0" />
+  <arg name="controller_mode" default="2" />
+  <arg name="dt_speed_test_mode" default="OFF" />
+  <arg name="dt_thrust_trim_norm" default="0.369" />
+  <arg name="dt_thrust_gain" default="0.028" />
+  <arg name="dt_calibration_step" default="0.015" />
+  <arg name="kx2_low_v" default="0.8" />
+  <arg name="kx2_high_v" default="0.15" />
+  <arg name="position_to_x2_mode" default="vector_norm" />
+  <arg name="speed_command_mode" default="formation_generated" />
+  <arg name="max_along_speed_correction" default="" />
+  <arg name="thrust_identification_config" default="$(find uav_sim)/config/thrust_identification.yaml" />
+  <arg name="thrust_identification_uav_id" default="1" />
+  <arg name="longitudinal_actuation_config" default="$(find uav_sim)/config/longitudinal_actuation.yaml" />
+  <arg name="speed_actuation_mode" default="legacy_linear" />
+  <!-- Keep the legacy default for ordinary launches. Formal DoS validation
+       overrides this to 10 s so the DT horizon covers the longest 7 s outage. -->
+  <arg name="prediction_limit" default="5.0" />
+  <arg name="fault_compensation_mode" default="off" />
+  <arg name="graceful_degradation_uav_id" default="0" />
+  <arg name="graceful_degradation_lambda_form" default="1.0" />
+  <arg name="bounded_tracking_gain_level" default="BASE" />
+  <arg name="detector_mode" default="off" />
+  <arg name="a0_detector_params_path"
+       default="/home/lu/uav_sim_results/PHASE_3_16C2_OFFLINE_20260911/SELECTED_DETECTOR_PARAMETERS.yaml" />
+  <arg name="controller_common_config"
+       default="$(find uav_sim)/config/resilient_controller_common.yaml" />
+  <!-- Explicit controller-placement mode.  The legacy boolean remains for
+       compatibility, but new HIL launches use one of:
+         sil          - host controller owns all four PX4 command topics
+         hil4_shadow  - boards calculate; host controller remains authoritative
+         hil4_active  - boards own all four commands through the HIL bridge
+       phase2_uav1 preserves the historical one-board integration path. -->
+  <arg name="hil_mode" default="false" />
+  <arg name="hil_execution_mode"
+       default="$(eval 'phase2_uav1' if arg('hil_mode') else 'sil')" />
+  <arg name="hil_uav_ids"
+       default="$(eval '0,1,2,3' if arg('hil_execution_mode') in ['hil4_shadow', 'hil4_active'] else '0')" />
+  <arg name="seed" default="1" />
+  <arg name="px4_work_root" default="$(env HOME)/.ros/uav_sim_px4" />
+  <arg name="model_profile" default="standard" />
+  <arg name="record_gazebo_actual" default="true" />
+  <arg name="load_gimbal_controllers" default="true" />
+  <arg name="gazebo_export_root"
+       default="$(env HOME)/uav_sim_results/gui_exports" />
+  <arg name="gazebo_master_uri" default="http://127.0.0.1:11345" />
+  <arg name="preloaded_models" default="false" />
+  <arg name="preloaded_model_path" default="/tmp/uav_sim_no_preloaded_models" />
+  <!-- Phase 3.16A-ID: bounded healthy-flight attitude excitation.  The
+       default is deliberately disabled, so ordinary launches are unchanged. -->
+  <arg name="attitude_id_config" default="$(find uav_sim)/config/phase316_attitude_id.yaml" />
+  <arg name="attitude_id_excitation_enabled" default="false" />
+  <arg name="attitude_id_uav" default="1" />
+  <arg name="attitude_id_axis_mode" default="both" />
+  <arg name="attitude_id_scale" default="1.0" />
+  <arg name="attitude_id_profile" default="formal_90s" />
+  <arg name="attitude_id_pitch_limit" default="0.65" />
+
+  <!-- Pin gzserver, gzclient and every nested vehicle launch to one Gazebo
+       transport master. This prevents a client inherited from another shell
+       from showing the world while missing the dynamically spawned VTOLs. -->
+  <env name="GAZEBO_MASTER_URI" value="$(arg gazebo_master_uri)" />
+  <env name="GAZEBO_MODEL_PATH"
+       value="$(arg preloaded_model_path):$(find models)/models:$(find models)/..:$(env HOME)/.gazebo/models:$(arg px4_root)/Tools/simulation/gazebo-classic/sitl_gazebo-classic/models:$(optenv GAZEBO_MODEL_PATH)" />
+  <!-- Keep scene loading deterministic. Every selectable world uses local
+       resources, so Gazebo should never wait on the online model database. -->
+  <env name="GAZEBO_MODEL_DATABASE_URI" value="" />
+  <env name="GAZEBO_PLUGIN_PATH"
+       value="$(arg px4_root)/build/px4_sitl_default/build_gazebo-classic:$(optenv GAZEBO_PLUGIN_PATH)" />
+  <env name="PX4_HOME" value="$(arg px4_root)" />
+  <env name="UAV_SIM_PX4_WORK_ROOT" value="$(arg px4_work_root)" />
+  <rosparam command="load" file="$(arg thrust_identification_config)"
+            ns="/uav_sim/thrust_identification" />
+  <param name="/uav_sim/thrust_identification/target_uav_id"
+         value="$(arg thrust_identification_uav_id)" />
+  <rosparam command="load" file="$(arg longitudinal_actuation_config)"
+            ns="/uav_sim/longitudinal_actuation" />
+  <rosparam command="load" file="$(arg attitude_id_config)"
+            ns="/uav_sim/attitude_id" />
+  <param name="/uav_sim/hil/execution_mode" value="$(arg hil_execution_mode)" />
+
+  <include file="$(find gazebo_ros)/launch/empty_world.launch">
+    <arg name="world_name" value="$(arg world_name)" />
+    <arg name="paused" value="false" />
+    <arg name="use_sim_time" value="true" />
+    <!-- Start the server directly. The client is launched separately after
+         all configured models exist, using local assets only. -->
+    <arg name="gui" value="false" />
+    <arg name="extra_gazebo_args" value="--seed $(arg seed)" />
+  </include>
+
+  <node if="$(arg gui)" pkg="uav_sim" type="offline_gzclient.py"
+        name="gazebo_gui" output="screen" required="false" />
+
+  <node pkg="uav_sim" type="spawn_px4_vtol_sitl.py"
+        name="spawn_px4_vtol_sitl" output="screen" required="true">
+    <param name="excel_path" value="$(arg excel_path)" />
+    <param name="ground_z" value="$(arg ground_z)" />
+    <param name="px4_root" value="$(arg px4_root)" />
+    <param name="px4_work_root" value="$(arg px4_work_root)" />
+    <param name="model_profile" value="$(arg model_profile)" />
+    <param name="model_profile_config"
+           value="$(find uav_sim)/config/vtol_dynamics_profiles.yaml" />
+    <!-- Retained for launch-file compatibility; the spawner starts all PX4
+         instances concurrently to satisfy Gazebo lockstep startup. -->
+    <param name="spawn_interval" value="0.0" />
+    <param name="load_gimbal_controllers"
+           value="$(arg load_gimbal_controllers)" />
+    <param name="preloaded_models" value="$(arg preloaded_models)" />
+  </node>
+
+  <node pkg="uav_sim" type="vtol_takeoff_controller.py"
+        name="vtol_takeoff_controller" output="screen" required="true">
+    <!-- Frequency synchronization fix: align PX4 LOCAL_POSITION_NED feedback
+         with the 50 Hz controller/reference/formation pipeline. -->
+    <param name="state_feedback_rate" value="50.0" />
+    <param name="r11c_state_source_mode" value="$(arg r11c_state_source_mode)" />
+    <param name="r11c_source_feedback_rate" value="$(arg r11c_source_feedback_rate)" />
+    <param name="excel_path" value="$(arg excel_path)" />
+    <param name="transition_lead" value="250.0" />
+    <!-- With a 14 m/s Excel handoff, request transition near 11 m/s and let
+         fixed-wing acceleration complete the remaining speed change. -->
+    <param name="transition_speed_lead" value="3.0" />
+    <!-- Resolve from the selected Excel ROW-0 V, not a later mission peak.
+         In excel mode these two speeds are floors: cruise=max(12,request+1),
+         limit=max(18,cruise). Values above PX4 v1.14's 20 m/s MC metadata
+         ceiling are rejected, never silently clipped. V0=14 preserves 12/18.
+         OFFBOARD Pose uses MPC_XY_VEL_MAX as its cap; MPC_XY_CRUISE is not
+         a measured speed. Parameter readback is mandatory before arming. -->
+    <param name="pretransition_speed_mode" value="excel" />
+    <param name="pretransition_speed_margin" value="1.0" />
+    <param name="pretransition_velocity_limit" value="18.0" />
+    <param name="pretransition_cruise_speed" value="12.0" />
+    <!-- Excel V is the post-transition fixed-wing handoff target, not the
+         multicopter corridor limit. Keep it within the trajectory
+         controller's fixed-wing speed envelope. -->
+    <param name="maximum_handoff_speed" value="27.0" />
+    <param name="pretransition_timeout" value="20.0" />
+    <param name="transition_timeout" value="12.0" />
+    <!-- Use PX4's supported airspeed-less/open-loop transition branch.  ROS
+         still verifies actual MAVROS vxy >= Excel initial V - 3.0 m/s before
+         requesting it, so this only removes dependence on a stale
+         airspeed_validated topic in multi-instance SITL. -->
+    <param name="airspeedless_transition" value="1" />
+    <param name="open_loop_transition_time" value="3.0" />
+    <!-- Keep the Excel clock frozen until every aircraft matches workbook row 0. -->
+    <param name="fixed_wing_settle_time" value="5.0" />
+    <!-- All row-0 gates and conditioning parameters come from the centralized
+         /uav_sim/paper/tracking_start configuration. -->
+  </node>
+
+  <node pkg="uav_sim" type="dos_link_emulator.py"
+        name="dos_link_emulator" output="screen" required="true">
+    <param name="update_rate" value="$(arg update_rate)" />
+    <param name="state_alignment_max_age" value="0.05" />
+    <param name="atomic_hil_frames"
+           value="$(eval arg('hil_execution_mode') != 'sil')" />
+    <param name="timing_output_dir" value="$(arg timing_output_dir)" />
+  </node>
+
+  <node if="$(eval arg('hil_execution_mode') != 'sil')"
+        pkg="uav_sim" type="hil_host_bridge.py"
+        name="hil_host_bridge" output="screen" required="true">
+    <param name="uav_ids" value="$(arg hil_uav_ids)" />
+    <param name="execution_mode" value="$(arg hil_execution_mode)" />
+    <param name="forward_commands"
+           value="$(eval arg('hil_execution_mode') in ['phase2_uav1', 'hil4_active'])" />
+  </node>
+
+  <node unless="$(eval arg('hil_execution_mode') == 'hil4_active')"
+        pkg="uav_sim" type="resilient_trajectory_controller.py"
+        name="resilient_trajectory_controller" output="screen" required="true">
+    <rosparam command="load" file="$(arg controller_common_config)" />
+    <!-- Frequency synchronization fix: consume MAVROS local_position/odom as
+         one atomic pose+velocity state; pose/velocity pairing is fallback. -->
+    <param name="state_snapshot_source" value="odom" />
+    <param name="state_snapshot_slop" value="0.004" />
+    <param name="r11_state_fix_mode" value="$(arg r11_state_fix_mode)" />
+    <param name="r11_state_resample_delay" value="$(arg r11_state_resample_delay)" />
+    <param name="r11_state_history_size" value="$(arg r11_state_history_size)" />
+    <param name="timing_output_dir" value="$(arg timing_output_dir)" />
+    <param name="r9_diagnostics_enabled" value="$(arg r9_diagnostics_enabled)" />
+    <param name="r10_diagnostics_enabled" value="$(arg r10_diagnostics_enabled)" />
+    <param name="r10_2_diagnostics_enabled" value="$(arg r10_2_diagnostics_enabled)" />
+    <param name="excel_path" value="$(arg excel_path)" />
+    <param name="update_rate" value="$(arg update_rate)" />
+    <param name="state_alignment_max_age" value="0.05" />
+    <param name="controller_mode" value="$(arg controller_mode)" />
+    <param name="dt_speed_test_mode" value="$(arg dt_speed_test_mode)" />
+    <param name="dt_thrust_trim_norm" value="$(arg dt_thrust_trim_norm)" />
+    <param name="dt_thrust_gain" value="$(arg dt_thrust_gain)" />
+    <param name="dt_calibration_step" value="$(arg dt_calibration_step)" />
+    <param name="kx2_low_v" value="$(arg kx2_low_v)" />
+    <param name="kx2_high_v" value="$(arg kx2_high_v)" />
+    <param name="position_to_x2_mode" value="$(arg position_to_x2_mode)" />
+    <param name="speed_command_mode" value="$(arg speed_command_mode)" />
+    <param name="max_along_speed_correction" value="$(arg max_along_speed_correction)" />
+    <param name="speed_actuation_mode" value="$(arg speed_actuation_mode)" />
+    <param name="prediction_limit" value="$(arg prediction_limit)" />
+    <param name="fault_compensation_mode" value="$(arg fault_compensation_mode)" />
+    <param name="graceful_degradation_uav_id" value="$(arg graceful_degradation_uav_id)" />
+    <param name="graceful_degradation_lambda_form" value="$(arg graceful_degradation_lambda_form)" />
+    <param name="bounded_tracking_gain_level" value="$(arg bounded_tracking_gain_level)" />
+    <param name="detector_mode" value="$(arg detector_mode)" />
+    <param name="a0_detector_params_path" value="$(arg a0_detector_params_path)" />
+    <param name="attitude_id_excitation_enabled" value="$(arg attitude_id_excitation_enabled)" />
+    <param name="attitude_id_uav" value="$(arg attitude_id_uav)" />
+    <param name="attitude_id_axis_mode" value="$(arg attitude_id_axis_mode)" />
+    <param name="attitude_id_scale" value="$(arg attitude_id_scale)" />
+    <param name="attitude_id_profile" value="$(arg attitude_id_profile)" />
+    <param name="attitude_id_pitch_limit" value="$(arg attitude_id_pitch_limit)" />
+    <param name="controlled_uav_ids"
+           value="$(eval '1,2,3' if arg('hil_execution_mode') == 'phase2_uav1' else '0,1,2,3')" />
+    <param name="scenario_config_param" value="/uav_sim/paper" />
+    <!-- ULog error decomposition showed 3 to 6 m along/cross-track phase lag.
+         These gains increase position authority and damping together, while
+         retaining the existing bank/rate limits that prevent lateral sway. -->
+    <param name="position_gain" value="0.22" />
+    <param name="velocity_gain" value="0.65" />
+    <param name="velocity_derivative_gain" value="0.03" />
+    <param name="velocity_derivative_filter" value="0.85" />
+    <param name="velocity_derivative_limit" value="5.0" />
+    <!-- Axis-specific authority reduces speed-loop phase displacement while
+         keeping the lateral increment small enough to avoid roll sway. -->
+    <param name="along_track_position_boost" value="0.28" />
+    <param name="cross_track_position_boost" value="0.08" />
+    <param name="vertical_position_gain" value="0.40" />
+    <param name="vertical_velocity_gain" value="0.75" />
+    <!-- Remove steady height bias without allowing transition windup. -->
+    <param name="vertical_integral_gain" value="0.05" />
+    <param name="vertical_integral_limit" value="10.0" />
+    <param name="vertical_integral_correction_limit" value="0.50" />
+    <param name="formation_gain" value="0.30" />
+    <param name="heading_to_bank_gain" value="0.65" />
+    <param name="heading_deadband" value="0.015" />
+    <param name="bank_limit" value="0.35" />
+    <param name="bank_rate_limit" value="0.30" />
+    <param name="applied_bank_limit" value="0.45" />
+    <!-- ULog-calibrated standard_vtol forward-thrust mapping. -->
+    <param name="thrust_trim" value="0.40" />
+    <param name="thrust_speed_gain" value="3.50" />
+    <param name="maximum_thrust" value="0.70" />
+    <!-- Causal first/second differences of Excel position and RPY.  The
+         smoothed derivatives enter the existing attitude/thrust controller
+         as feed-forward terms; no competing PX4 position mode is enabled. -->
+    <param name="velocity_smoothing_time" value="0.06" />
+    <param name="acceleration_smoothing_time" value="0.16" />
+    <param name="angular_rate_smoothing_time" value="0.08" />
+    <param name="angular_acceleration_smoothing_time" value="0.18" />
+    <param name="reference_derivative_maximum_gap" value="0.25" />
+    <param name="acceleration_preview_time" value="0.18" />
+    <param name="attitude_preview_time" value="0.12" />
+    <param name="maximum_reference_acceleration" value="4.0" />
+    <param name="acceleration_thrust_gain" value="0.8" />
+    <param name="acceleration_bank_blend" value="0.65" />
+    <param name="angular_course_feedforward_gain" value="0.20" />
+    <param name="angular_flight_path_feedforward_gain" value="0.20" />
+  </node>
+
+  <node if="$(arg record_gazebo_actual)"
+        pkg="uav_sim" type="gazebo_actual_recorder.py"
+        name="gazebo_actual_recorder" output="screen" required="false">
+    <param name="output_root" value="$(arg gazebo_export_root)" />
+  </node>
+
+  <!-- R11-A diagnostic recorder.  Subscribes only; publishes nothing. -->
+  <node if="$(arg r11_diagnostics_enabled)"
+        pkg="uav_sim" type="record_raw_state_chain_r11.py"
+        name="record_raw_state_chain_r11" output="screen" required="false">
+    <param name="output_dir" value="$(arg timing_output_dir)" />
+    <param name="rate_hz" value="200.0" />
+  </node>
+
+</launch>

@@ -1,0 +1,61 @@
+# Shared private parameters for the host and all four HIL board controllers.
+#
+# Keeping these values in one file prevents a board from silently running the
+# Python controller with its built-in defaults while the SIL host uses launch-
+# file overrides.  Scenario, fault, detector and longitudinal-adapter modes
+# remain explicit launch arguments because they change between experiments.
+
+state_snapshot_slop: 0.004
+state_alignment_max_age: 0.05
+
+position_gain: 0.22
+velocity_gain: 0.65
+velocity_derivative_gain: 0.03
+velocity_derivative_filter: 0.85
+velocity_derivative_limit: 5.0
+along_track_position_boost: 0.28
+cross_track_position_boost: 0.08
+
+vertical_position_gain: 0.40
+vertical_velocity_gain: 0.75
+vertical_integral_gain: 0.05
+vertical_integral_limit: 10.0
+vertical_integral_correction_limit: 0.50
+formation_gain: 0.30
+
+minimum_speed: 14.0
+maximum_speed: 27.0
+heading_to_bank_gain: 0.65
+heading_deadband: 0.015
+bank_limit: 0.35
+bank_rate_limit: 0.30
+applied_bank_limit: 0.45
+gamma_to_alpha_gain: 0.80
+
+thrust_trim: 0.40
+thrust_speed_gain: 3.50
+minimum_thrust: 0.08
+maximum_thrust: 0.70
+
+link_timeout: 0.15
+prediction_decay: 0.12
+
+velocity_smoothing_time: 0.06
+acceleration_smoothing_time: 0.16
+angular_rate_smoothing_time: 0.08
+angular_acceleration_smoothing_time: 0.18
+reference_derivative_maximum_gap: 0.25
+acceleration_preview_time: 0.18
+attitude_preview_time: 0.12
+maximum_reference_acceleration: 4.0
+acceleration_thrust_gain: 0.80
+acceleration_bank_blend: 0.65
+angular_course_feedforward_gain: 0.20
+angular_flight_path_feedforward_gain: 0.20
+
+bounded_tracking_roll_bound_deg: 1.5
+bounded_tracking_pitch_bound_deg: 0.75
+bounded_tracking_roll_slew_deg_s: 6.0
+bounded_tracking_pitch_slew_deg_s: 3.0
+bounded_tracking_activation_time: 0.20
+bounded_tracking_recovery_time: 0.40

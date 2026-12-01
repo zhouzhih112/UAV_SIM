@@ -1,0 +1,25 @@
+# Phase 3.9 adapter preparation. The identified inverse is implemented but is
+# deliberately inactive until a bounded confirmation test is approved.
+speed_actuation_mode: legacy_linear
+legacy_linear:
+  T_trim: 0.369
+  K_T_baseline: 0.028
+  thrust_limits: [0.08, 0.70]
+identified_inverse:
+  activated: false
+  validated_thrust_limits: [0.329, 0.430]
+  # Per-UAV Phase-3.9 candidates. Keeping activated=false prevents flight use.
+  models:
+    - {T_trim: 0.369, thrust_limits: [0.300, 0.450], V_trim: 19.565294, pitch_trim: -0.023902, gamma_trim: -0.004286,
+       a0: 0.014231, b_u: 6.785546, b_V: -0.299052, b_pitch: -11.001215, b_gamma: 2.104574}
+    - {T_trim: 0.369, thrust_limits: [0.329, 0.430], V_trim: 19.516812, pitch_trim: -0.024184, gamma_trim: -0.004943,
+       a0: 0.015840, b_u: 6.709286, b_V: -0.300236, b_pitch: -10.388370, b_gamma: 1.841618}
+    - {T_trim: 0.369, thrust_limits: [0.329, 0.430], V_trim: 19.505587, pitch_trim: -0.023541, gamma_trim: -0.004842,
+       a0: 0.011500, b_u: 6.671237, b_V: -0.304763, b_pitch: -10.708117, b_gamma: 2.248246}
+    - {T_trim: 0.369, thrust_limits: [0.329, 0.430], V_trim: 19.291296, pitch_trim: -0.030702, gamma_trim: -0.006341,
+       a0: -0.039116, b_u: 5.803040, b_V: -0.229374, b_pitch: 2.156797, b_gamma: -9.011602}
+longitudinal_command_governor:
+  activated: false
+  interface_fields: [a_requested, a_achievable, a_realized, authority_ratio]
+  envelope_source: phase39_acceleration_envelope.json
+  bandwidth_source: phase39_model_comparison.json

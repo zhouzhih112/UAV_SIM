@@ -1,0 +1,18 @@
+enabled: false
+uav_id: 1
+axis_mode: both
+scale: 1.0
+profile: formal_90s
+roll_frequencies: [0.18, 0.34, 0.50, 0.66]
+pitch_frequencies: [0.26, 0.42, 0.58, 0.74]
+roll_amplitudes_deg: [0.80, 0.60, 0.50, 0.40]
+pitch_amplitudes_deg: [0.40, 0.30, 0.25, 0.20]
+roll_phases: [0.0, 1.5707963267948966, 4.71238898038469, 9.42477796076938]
+pitch_phases: [0.39269908169872414, 1.9634954084936207, 5.105088653589793, 9.817477042468104]
+roll_bound_deg: 2.50
+pitch_bound_deg: 1.25
+roll_rate_limit_deg_s: 12.0
+pitch_rate_limit_deg_s: 6.0
+envelope_schedule_s: [10.0, 15.0, 75.0, 80.0]
+pretest_envelope_schedule_s: [5.0, 8.0, 22.0, 25.0]
+headroom_fraction: 0.15

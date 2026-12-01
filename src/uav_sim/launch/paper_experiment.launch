@@ -1,0 +1,163 @@
+<launch>
+  <!-- Canonical, headless-by-default entry point for publication data. -->
+  <arg name="scenario_config" default="$(find uav_sim)/config/paper_scenarios.yaml" />
+  <arg name="scenario" default="combined" />
+  <arg name="controller_mode" default="2" />
+  <arg name="seed" default="1" />
+  <arg name="run_id" default="manual_run" />
+  <arg name="results_root" default="$(env HOME)/uav_sim_results" />
+  <arg name="excel_path" default="$(find uav_sim)/data/UAV_dataset_4uav_ros_vtol_combined.xlsx" />
+  <arg name="world_name" default="$(find uav_sim)/worlds/village_recon.sdf" />
+  <arg name="px4_root" default="$(env HOME)/PX4-Autopilot" />
+  <arg name="ground_z" default="0.0" />
+  <arg name="gazebo_gui" default="false" />
+  <arg name="record_bag" default="true" />
+  <arg name="archive_workbook" default="false" />
+  <arg name="update_rate" default="50.0" />
+  <arg name="timing_output_dir" default="$(arg results_root)/$(arg run_id)/timing" />
+  <arg name="r9_diagnostics_enabled" default="false" />
+  <arg name="r10_diagnostics_enabled" default="false" />
+  <arg name="r10_2_diagnostics_enabled" default="false" />
+  <arg name="r11_diagnostics_enabled" default="false" />
+  <arg name="r11_state_fix_mode" default="OFF" />
+  <arg name="r11_state_resample_delay" default="0.009" />
+  <arg name="r11_state_history_size" default="4" />
+  <!-- R11-C source-side state cadence. OFF preserves the existing 50 Hz
+       LOCAL_POSITION_NED request; SOURCE_SIDE_FIXED changes only that MAVLink
+       message cadence. HIGH_RATE_DIRECT is reserved for a future atomic PX4
+       state bridge. -->
+  <arg name="r11c_state_source_mode" default="OFF" />
+  <arg name="r11c_source_feedback_rate" default="125.0" />
+  <!-- 0 uses the scenario duration; positive values are bounded validation runs. -->
+  <arg name="run_duration" default="0.0" />
+  <arg name="dt_speed_test_mode" default="OFF" />
+  <arg name="prediction_limit" default="5.0" />
+  <arg name="fault_compensation_mode" default="off" />
+  <arg name="graceful_degradation_uav_id" default="0" />
+  <arg name="graceful_degradation_lambda_form" default="1.0" />
+  <arg name="bounded_tracking_gain_level" default="BASE" />
+  <arg name="detector_mode" default="off" />
+  <arg name="a0_detector_params_path"
+       default="/home/lu/uav_sim_results/PHASE_3_16C2_OFFLINE_20260911/SELECTED_DETECTOR_PARAMETERS.yaml" />
+  <arg name="dt_thrust_trim_norm" default="0.369" />
+  <arg name="dt_thrust_gain" default="0.028" />
+  <arg name="dt_calibration_step" default="0.015" />
+  <arg name="kx2_low_v" default="0.8" />
+  <arg name="kx2_high_v" default="0.15" />
+  <arg name="position_to_x2_mode" default="vector_norm" />
+  <arg name="speed_command_mode" default="formation_generated" />
+  <arg name="max_along_speed_correction" default="" />
+  <arg name="thrust_identification_config" default="$(find uav_sim)/config/thrust_identification.yaml" />
+  <arg name="thrust_identification_uav_id" default="1" />
+  <arg name="longitudinal_actuation_config" default="$(find uav_sim)/config/longitudinal_actuation.yaml" />
+  <arg name="speed_actuation_mode" default="legacy_linear" />
+  <arg name="hil_execution_mode" default="sil" />
+  <arg name="hil_uav_ids"
+       default="$(eval '0,1,2,3' if arg('hil_execution_mode') in ['hil4_shadow', 'hil4_active'] else '0')" />
+  <arg name="controller_common_config"
+       default="$(find uav_sim)/config/resilient_controller_common.yaml" />
+  <arg name="gazebo_master_uri" default="http://127.0.0.1:11345" />
+  <arg name="px4_work_root" default="$(arg results_root)/$(arg run_id)/px4" />
+  <arg name="model_profile" default="standard" />
+  <!-- Phase 3.16A-ID; disabled unless a dedicated ID run opts in. -->
+  <arg name="attitude_id_config" default="$(find uav_sim)/config/phase316_attitude_id.yaml" />
+  <arg name="attitude_id_excitation_enabled" default="false" />
+  <arg name="attitude_id_uav" default="1" />
+  <arg name="attitude_id_axis_mode" default="both" />
+  <arg name="attitude_id_scale" default="1.0" />
+  <arg name="attitude_id_profile" default="formal_90s" />
+  <arg name="attitude_id_pitch_limit" default="0.65" />
+
+  <param name="/use_sim_time" value="true" />
+  <rosparam command="load" file="$(arg scenario_config)" ns="/uav_sim/paper" />
+  <param name="/uav_sim/experiment/scenario" value="$(arg scenario)" />
+  <param name="/uav_sim/experiment/controller_mode" value="$(arg controller_mode)" />
+  <param name="/uav_sim/experiment/seed" value="$(arg seed)" />
+  <param name="/uav_sim/experiment/run_id" value="$(arg run_id)" />
+  <param name="/uav_sim/experiment/r11c_state_source_mode"
+         value="$(arg r11c_state_source_mode)" />
+  <param name="/uav_sim/experiment/r11c_source_feedback_rate"
+         value="$(arg r11c_source_feedback_rate)" />
+
+  <include file="$(find uav_sim)/launch/fixed_wing_backend.launch">
+    <arg name="world_name" value="$(arg world_name)" />
+    <arg name="px4_root" value="$(arg px4_root)" />
+    <arg name="excel_path" value="$(arg excel_path)" />
+    <arg name="ground_z" value="$(arg ground_z)" />
+    <arg name="gui" value="$(arg gazebo_gui)" />
+    <arg name="update_rate" value="$(arg update_rate)" />
+    <arg name="timing_output_dir" value="$(arg timing_output_dir)" />
+    <arg name="r9_diagnostics_enabled" value="$(arg r9_diagnostics_enabled)" />
+    <arg name="r10_diagnostics_enabled" value="$(arg r10_diagnostics_enabled)" />
+    <arg name="r10_2_diagnostics_enabled" value="$(arg r10_2_diagnostics_enabled)" />
+    <arg name="r11_diagnostics_enabled" value="$(arg r11_diagnostics_enabled)" />
+    <arg name="r11_state_fix_mode" value="$(arg r11_state_fix_mode)" />
+    <arg name="r11_state_resample_delay" value="$(arg r11_state_resample_delay)" />
+    <arg name="r11_state_history_size" value="$(arg r11_state_history_size)" />
+    <arg name="r11c_state_source_mode" value="$(arg r11c_state_source_mode)" />
+    <arg name="r11c_source_feedback_rate" value="$(arg r11c_source_feedback_rate)" />
+    <arg name="dt_speed_test_mode" value="$(arg dt_speed_test_mode)" />
+    <arg name="prediction_limit" value="$(arg prediction_limit)" />
+    <arg name="fault_compensation_mode" value="$(arg fault_compensation_mode)" />
+    <arg name="graceful_degradation_uav_id" value="$(arg graceful_degradation_uav_id)" />
+    <arg name="graceful_degradation_lambda_form" value="$(arg graceful_degradation_lambda_form)" />
+    <arg name="bounded_tracking_gain_level" value="$(arg bounded_tracking_gain_level)" />
+    <arg name="detector_mode" value="$(arg detector_mode)" />
+    <arg name="a0_detector_params_path" value="$(arg a0_detector_params_path)" />
+    <arg name="dt_thrust_trim_norm" value="$(arg dt_thrust_trim_norm)" />
+    <arg name="dt_thrust_gain" value="$(arg dt_thrust_gain)" />
+    <arg name="dt_calibration_step" value="$(arg dt_calibration_step)" />
+    <arg name="kx2_low_v" value="$(arg kx2_low_v)" />
+    <arg name="kx2_high_v" value="$(arg kx2_high_v)" />
+    <arg name="position_to_x2_mode" value="$(arg position_to_x2_mode)" />
+    <arg name="speed_command_mode" value="$(arg speed_command_mode)" />
+    <arg name="max_along_speed_correction" value="$(arg max_along_speed_correction)" />
+    <arg name="thrust_identification_config" value="$(arg thrust_identification_config)" />
+    <arg name="thrust_identification_uav_id" value="$(arg thrust_identification_uav_id)" />
+    <arg name="longitudinal_actuation_config" value="$(arg longitudinal_actuation_config)" />
+    <arg name="speed_actuation_mode" value="$(arg speed_actuation_mode)" />
+    <arg name="hil_execution_mode" value="$(arg hil_execution_mode)" />
+    <arg name="hil_uav_ids" value="$(arg hil_uav_ids)" />
+    <arg name="controller_common_config" value="$(arg controller_common_config)" />
+    <arg name="controller_mode" value="$(arg controller_mode)" />
+    <arg name="record_gazebo_actual" value="false" />
+    <arg name="seed" value="$(arg seed)" />
+    <arg name="px4_work_root" value="$(arg px4_work_root)" />
+    <arg name="gazebo_master_uri" value="$(arg gazebo_master_uri)" />
+    <arg name="model_profile" value="$(arg model_profile)" />
+    <arg name="attitude_id_config" value="$(arg attitude_id_config)" />
+    <arg name="attitude_id_excitation_enabled" value="$(arg attitude_id_excitation_enabled)" />
+    <arg name="attitude_id_uav" value="$(arg attitude_id_uav)" />
+    <arg name="attitude_id_axis_mode" value="$(arg attitude_id_axis_mode)" />
+    <arg name="attitude_id_scale" value="$(arg attitude_id_scale)" />
+    <arg name="attitude_id_profile" value="$(arg attitude_id_profile)" />
+    <arg name="attitude_id_pitch_limit" value="$(arg attitude_id_pitch_limit)" />
+  </include>
+
+  <!-- required=true intentionally terminates the full launch after a completed
+       or failed run, which lets the batch runner start from a clean ROS graph. -->
+  <node pkg="uav_sim" type="paper_experiment.py" name="paper_experiment"
+        output="screen" required="true">
+    <param name="scenario_config" value="$(arg scenario_config)" />
+    <param name="scenario_config_param" value="/uav_sim/paper" />
+    <param name="scenario" value="$(arg scenario)" />
+    <param name="controller_mode" value="$(arg controller_mode)" />
+    <param name="seed" value="$(arg seed)" />
+    <param name="run_id" value="$(arg run_id)" />
+    <param name="results_root" value="$(arg results_root)" />
+    <param name="excel_path" value="$(arg excel_path)" />
+    <param name="px4_root" value="$(arg px4_root)" />
+    <param name="px4_work_root" value="$(arg px4_work_root)" />
+    <param name="model_profile" value="$(arg model_profile)" />
+    <param name="record_bag" value="$(arg record_bag)" />
+    <param name="archive_workbook" value="$(arg archive_workbook)" />
+    <param name="run_duration" value="$(arg run_duration)" />
+    <param name="transition_timeout" value="240.0" />
+    <param name="attitude_id_config" value="$(arg attitude_id_config)" />
+    <param name="attitude_id_excitation_enabled" value="$(arg attitude_id_excitation_enabled)" />
+    <param name="attitude_id_uav" value="$(arg attitude_id_uav)" />
+    <param name="attitude_id_axis_mode" value="$(arg attitude_id_axis_mode)" />
+    <param name="attitude_id_scale" value="$(arg attitude_id_scale)" />
+    <param name="attitude_id_profile" value="$(arg attitude_id_profile)" />
+  </node>
+</launch>

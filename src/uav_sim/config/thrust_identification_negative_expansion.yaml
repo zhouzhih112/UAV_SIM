@@ -1,0 +1,20 @@
+# Phase 3.10 sequential negative-authority expansion. The 0.26 level can only
+# be reached if the 0.28 hold remains inside the runtime safety gate; an abort
+# is latched and returns all remaining samples to trim.
+target_uav_id: 1
+trim: 0.369
+safe_thrust_bounds: [0.26, 0.45]
+fixed_bank: 0.0
+safety:
+  maximum_abs_roll: 0.18
+  maximum_abs_pitch: 0.18
+  maximum_abs_gamma: 0.12
+  minimum_speed: 14.0
+  maximum_speed: 22.0
+  maximum_altitude_deviation: 6.0
+segments:
+  - {id: settle_trim, kind: trim, start: 0.0, end: 10.0, thrust: 0.369}
+  - {id: expand_low_028, kind: expansion, start: 10.0, end: 25.0, thrust: 0.28}
+  - {id: return_1, kind: trim, start: 25.0, end: 35.0, thrust: 0.369}
+  - {id: expand_low_026, kind: expansion, start: 35.0, end: 50.0, thrust: 0.26}
+  - {id: final_trim, kind: trim, start: 50.0, end: 90.0, thrust: 0.369}

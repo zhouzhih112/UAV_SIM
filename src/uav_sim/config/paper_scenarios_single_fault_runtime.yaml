@@ -1,0 +1,79 @@
+# Runtime-only DoS + single actuator-fault scenario.
+# The workbook and the production paper_scenarios.yaml are unchanged.
+version: 1
+
+experiment:
+  name: four_vtol_resilient_formation_control
+  duration: 90.0
+  publish_rate: 50.0
+  controller_rate: 50.0
+  takeoff_height: 50.0
+  hover_settle_time: 3.0
+  evaluation_start_time: 8.0
+  minimum_reference_separation: 20.0
+
+tracking_start:
+  speed_tolerance: 0.8
+  along_speed_tolerance: 0.8
+  altitude_tolerance: 1.5
+  heading_tolerance: 0.15
+  gamma_tolerance: 0.08
+  cross_track_tolerance: 2.0
+  along_sync_tolerance: 2.0
+  formation_tolerance: 2.0
+  crossing_sync_window: 0.15
+  sync_speed_gain: 0.10
+  sync_speed_limit: 0.30
+  stable_duration: 0.5
+  timeout: 180.0
+  transfer_duration: 1.0
+  entry_distance: 240.0
+  staging_radius: 10.0
+  turn_speed: 12.5
+  turn_completion_heading_tolerance: 0.10
+  line_capture_lookahead: 30.0
+  heading_to_roll_gain: 1.2
+  roll_limit: 0.35
+  speed_gain: 0.08
+  speed_integral_gain: 0.03
+  speed_integral_limit: 0.20
+  thrust_trim: 0.369
+  thrust_min: 0.18
+  thrust_max: 0.45
+  minimum_safe_speed: 12.0
+  alpha_trim: 0.08
+  altitude_to_gamma_gain: 0.025
+  gamma_feedback_gain: 0.7
+
+leader_receivers: [uav2, uav3]
+
+scenarios:
+  nominal: {dos_enabled: false, faults_enabled: false}
+  dos_only: {dos_enabled: true, faults_enabled: false}
+  fault_only: {dos_enabled: false, faults_enabled: true}
+  combined: {dos_enabled: true, faults_enabled: true}
+  actuator_fault_source_exact: {dos_enabled: false, faults_enabled: true}
+  actuator_fault_recoverable_demo: {dos_enabled: false, faults_enabled: true}
+
+dos_events:
+  - {id: dos01_a41, source: uav4, receiver: uav1, start: 10.0, end: 17.0}
+  - {id: dos02_a02, source: leader, receiver: uav2, start: 15.0, end: 22.0}
+  - {id: dos03_a13, source: uav1, receiver: uav3, start: 20.0, end: 28.0}
+  - {id: dos04_a24, source: uav2, receiver: uav4, start: 35.0, end: 42.0}
+  - {id: dos05_a31, source: uav3, receiver: uav1, start: 40.0, end: 48.0}
+  - {id: dos06_a42, source: uav4, receiver: uav2, start: 50.0, end: 57.0}
+  - {id: dos07_a03, source: leader, receiver: uav3, start: 65.0, end: 71.0}
+
+# Exactly one actuator-fault event: UAV1, effective channel 1, [30,34).
+fault_events:
+  - id: fault01_uav1
+    uav: uav1
+    start: 30.0
+    end: 34.0
+    rho: [0.85, 1.0, 1.0]
+    bias: [-0.15, 0.0, 0.0]
+
+fault:
+  enabled: false
+  mode: disabled
+

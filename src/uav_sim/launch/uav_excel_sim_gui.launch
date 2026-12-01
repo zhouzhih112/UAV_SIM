@@ -1,0 +1,46 @@
+<launch>
+  <arg name="excel_path" default="$(find uav_sim)/data/UAV_dataset_4uav_ros_vtol_combined.xlsx" />
+  <arg name="gazebo_gui" default="true" />
+  <arg name="paper_mode" default="true" />
+  <arg name="scenario" default="combined" />
+  <arg name="scenario_config" default="$(find uav_sim)/config/paper_scenarios.yaml" />
+  <arg name="evaluation_start_time" default="8.0" />
+  <arg name="model_profile" default="standard" />
+  <arg name="hil_mode" default="false" />
+  <arg name="hil_execution_mode"
+       default="$(eval 'phase2_uav1' if arg('hil_mode') else 'sil')" />
+  <arg name="controller_common_config"
+       default="$(find uav_sim)/config/resilient_controller_common.yaml" />
+  <arg name="longitudinal_actuation_config"
+       default="$(find uav_sim)/config/longitudinal_actuation.yaml" />
+  <arg name="speed_actuation_mode" default="legacy_linear" />
+  <arg name="r11c_state_source_mode" default="OFF" />
+  <arg name="r11c_source_feedback_rate" default="125.0" />
+  <!-- Restore the original one-command workflow: load the default workbook
+       and start the physical Gazebo/PX4 backend when the GUI opens. -->
+  <arg name="auto_load_excel" default="true" />
+  <param name="/use_sim_time" value="true" />
+  <rosparam if="$(arg paper_mode)" command="load"
+            file="$(arg scenario_config)" ns="/uav_sim/paper" />
+  <node pkg="uav_sim"
+        type="uav_excel_sim_gui.py"
+        name="uav_excel_sim_gui"
+        output="screen"
+        required="true">
+    <param name="excel_path" value="$(arg excel_path)" />
+    <param name="gazebo_gui" value="$(arg gazebo_gui)" />
+    <param name="paper_mode" value="$(arg paper_mode)" />
+    <param name="scenario" value="$(arg scenario)" />
+    <param name="scenario_config" value="$(arg scenario_config)" />
+    <param name="evaluation_start_time" value="$(arg evaluation_start_time)" />
+    <param name="model_profile" value="$(arg model_profile)" />
+    <param name="hil_mode" value="$(arg hil_mode)" />
+    <param name="hil_execution_mode" value="$(arg hil_execution_mode)" />
+    <param name="controller_common_config" value="$(arg controller_common_config)" />
+    <param name="longitudinal_actuation_config" value="$(arg longitudinal_actuation_config)" />
+    <param name="speed_actuation_mode" value="$(arg speed_actuation_mode)" />
+    <param name="r11c_state_source_mode" value="$(arg r11c_state_source_mode)" />
+    <param name="r11c_source_feedback_rate" value="$(arg r11c_source_feedback_rate)" />
+    <param name="auto_load_excel" value="$(arg auto_load_excel)" />
+  </node>
+</launch>

@@ -1,0 +1,55 @@
+<launch>
+  <arg name="ID" />
+  <arg name="x" />
+  <arg name="y" />
+  <arg name="z" />
+  <arg name="yaw" default="0.0" />
+  <arg name="vehicle" default="standard_vtol" />
+  <arg name="sdf" />
+  <arg name="fcu_url" />
+  <arg name="px4_root" />
+  <arg name="load_gimbal_controllers" default="false" />
+  <arg name="spawn_model" default="true" />
+
+  <arg name="tgt_system" value="$(eval 1 + arg('ID'))" />
+
+  <!-- Use a package-local wrapper so this launch does not require the PX4
+       source tree to be present in ROS_PACKAGE_PATH. -->
+  <node name="sitl_$(arg ID)" pkg="uav_sim" type="run_px4_sitl.py"
+        output="screen" required="true"
+        args="$(arg px4_root) $(arg ID) $(arg vehicle)" />
+
+  <node if="$(arg spawn_model)"
+        name="$(arg vehicle)_$(arg ID)_spawn" pkg="gazebo_ros"
+        type="spawn_model" output="screen"
+        args="-sdf -file $(arg sdf) -model $(arg vehicle)_$(arg ID) -x $(arg x) -y $(arg y) -z $(arg z) -Y $(arg yaw)" />
+
+  <node pkg="mavros" type="mavros_node" name="mavros"
+        required="true" output="screen">
+    <param name="fcu_url" value="$(arg fcu_url)" />
+    <param name="gcs_url" value="" />
+    <param name="target_system_id" value="$(arg tgt_system)" />
+    <param name="target_component_id" value="1" />
+    <rosparam command="load" file="$(find mavros)/launch/px4_pluginlists.yaml" />
+    <rosparam command="load" file="$(find mavros)/launch/px4_config.yaml" />
+    <rosparam param="plugin_blacklist">['sys_time']</rosparam>
+    <param name="time/timesync_rate" value="0.0" />
+  </node>
+
+  <param name="/use_sim_time" value="true" />
+  <!-- The flight experiment does not command the camera gimbal. Starting
+       these controllers before Gazebo publishes /clock makes every spawner
+       wait for a controller_manager service that is irrelevant to flight. -->
+  <group if="$(arg load_gimbal_controllers)">
+    <param name="/plane_$(arg ID)/gimbal/gimbal_description"
+           textfile="$(find models)/urdf/gimbal.urdf" />
+    <param name="/plane_$(arg ID)/gimbal/robot_description"
+           textfile="$(find models)/urdf/gimbal.urdf" />
+    <rosparam file="$(find models)/config/gimbal_control.yaml"
+              command="load" ns="/plane_$(arg ID)/gimbal" />
+    <node name="controller_spawner_$(arg ID)" pkg="controller_manager"
+          type="spawner" respawn="false" output="screen"
+          ns="/plane_$(arg ID)/gimbal"
+          args="joint_state_controller yaw_position_controller pitch_position_controller" />
+  </group>
+</launch>

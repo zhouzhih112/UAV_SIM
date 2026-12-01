@@ -1,0 +1,29 @@
+# Phase 3.8 normalized-thrust plant identification. This does not alter K_T.
+target_uav_id: 1
+trim: 0.369
+safe_thrust_bounds: [0.30, 0.45]
+fixed_bank: 0.0
+safety:
+  maximum_abs_roll: 0.18
+  maximum_abs_pitch: 0.18
+  maximum_abs_gamma: 0.12
+  minimum_speed: 14.0
+  maximum_speed: 22.0
+  maximum_altitude_deviation: 6.0
+segments:
+  - {id: settle_trim, kind: trim, start: 0.0, end: 8.0, thrust: 0.369}
+  - {id: sweep_033, kind: sweep, start: 8.0, end: 16.0, thrust: 0.33}
+  - {id: sweep_035, kind: sweep, start: 16.0, end: 24.0, thrust: 0.35}
+  - {id: sweep_037, kind: sweep, start: 24.0, end: 32.0, thrust: 0.37}
+  - {id: sweep_039, kind: sweep, start: 32.0, end: 40.0, thrust: 0.39}
+  - {id: sweep_041, kind: sweep, start: 40.0, end: 48.0, thrust: 0.41}
+  - {id: sweep_043, kind: sweep, start: 48.0, end: 56.0, thrust: 0.43}
+  - {id: return_1, kind: trim, start: 56.0, end: 59.0, thrust: 0.369}
+  - {id: step_p002, kind: step, start: 59.0, end: 63.0, thrust: 0.389}
+  - {id: return_2, kind: trim, start: 63.0, end: 66.0, thrust: 0.369}
+  - {id: step_m002, kind: step, start: 66.0, end: 70.0, thrust: 0.349}
+  - {id: return_3, kind: trim, start: 70.0, end: 73.0, thrust: 0.369}
+  - {id: step_p004, kind: step, start: 73.0, end: 77.0, thrust: 0.409}
+  - {id: return_4, kind: trim, start: 77.0, end: 80.0, thrust: 0.369}
+  - {id: step_m004, kind: step, start: 80.0, end: 84.0, thrust: 0.329}
+  - {id: final_trim, kind: trim, start: 84.0, end: 90.0, thrust: 0.369}

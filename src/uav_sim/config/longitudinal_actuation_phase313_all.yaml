@@ -1,0 +1,53 @@
+# Phase 3.13 refinement cycle 1, four-aircraft candidate.  This is opt-in and
+# must not replace the project default before the short A/B gate passes.
+speed_actuation_mode: refined_identified
+legacy_linear:
+  T_trim: 0.369
+  K_T_baseline: 0.028
+  thrust_limits: [0.08, 0.70]
+identified_inverse:
+  activated: true
+  validated_thrust_limits: [0.245, 0.340]
+  models:
+    - {T_trim: 0.2883, V_trim: 15.9257, pitch_trim: 0.01431, gamma_trim: -0.00423, a0: 0.21904, b_u: 10.25686, b_V: -0.28160, b_pitch: -12.78108, b_gamma: 3.93326, u_trim_coefficients_high_to_low: [0.0213778153530101, -0.0521303981722328], thrust_limits: [0.245, 0.340]}
+    - {T_trim: 0.2884, V_trim: 15.9299, pitch_trim: 0.01466, gamma_trim: -0.00383, a0: 0.21532, b_u: 10.26752, b_V: -0.28607, b_pitch: -13.01433, b_gamma: 4.23883, u_trim_coefficients_high_to_low: [0.0213778153530101, -0.0521303981722328], thrust_limits: [0.245, 0.340]}
+    - {T_trim: 0.2883, V_trim: 15.9257, pitch_trim: 0.01432, gamma_trim: -0.00405, a0: 0.21842, b_u: 10.42143, b_V: -0.29214, b_pitch: -13.25228, b_gamma: 4.05369, u_trim_coefficients_high_to_low: [0.0213778153530101, -0.0521303981722328], thrust_limits: [0.245, 0.340]}
+    - {T_trim: 0.2885, V_trim: 15.9343, pitch_trim: 0.01463, gamma_trim: -0.00402, a0: 0.21380, b_u: 10.32963, b_V: -0.29092, b_pitch: -13.36605, b_gamma: 4.45555, u_trim_coefficients_high_to_low: [0.0213778153530101, -0.0521303981722328], thrust_limits: [0.245, 0.340]}
+refined_identified:
+  activated: true
+  uav_ids: [1, 2, 3, 4]
+  models:
+    - {T_trim: 0.280, pitch_trim: 0.01431, gamma_trim: -0.00423, b_pitch: -12.78108, b_gamma: 3.93326, K_res: 0.0, u_trim_points: [[13.69, 0.245], [15.52, 0.260], [16.01, 0.280], [17.05, 0.320], [18.31, 0.330], [18.98, 0.350], [19.58, 0.370], [19.78, 0.390], [20.05, 0.410], [20.58, 0.430]], b_u_points: [[14.75, 10.74], [16.25, 10.10], [17.75, 8.59], [19.00, 6.79]], thrust_rate_limit_per_s: 0.0, thrust_limits: [0.245, 0.430]}
+    - {T_trim: 0.280, pitch_trim: 0.01466, gamma_trim: -0.00383, b_pitch: -13.01433, b_gamma: 4.23883, K_res: 0.0, u_trim_points: [[13.69, 0.245], [15.52, 0.260], [16.01, 0.280], [17.05, 0.320], [18.31, 0.330], [18.98, 0.350], [19.58, 0.370], [19.78, 0.390], [20.05, 0.410], [20.58, 0.430]], b_u_points: [[14.75, 10.74], [16.25, 10.10], [17.75, 8.59], [19.00, 6.71]], thrust_rate_limit_per_s: 0.0, thrust_limits: [0.245, 0.430]}
+    - {T_trim: 0.280, pitch_trim: 0.01432, gamma_trim: -0.00405, b_pitch: -13.25228, b_gamma: 4.05369, K_res: 0.0, u_trim_points: [[13.69, 0.245], [15.52, 0.260], [16.01, 0.280], [17.05, 0.320], [18.31, 0.330], [18.98, 0.350], [19.58, 0.370], [19.78, 0.390], [20.05, 0.410], [20.58, 0.430]], b_u_points: [[14.75, 10.74], [16.25, 10.10], [17.75, 8.59], [19.00, 6.67]], thrust_rate_limit_per_s: 0.0, thrust_limits: [0.245, 0.430]}
+    - {T_trim: 0.280, pitch_trim: 0.01463, gamma_trim: -0.00402, b_pitch: -13.36605, b_gamma: 4.45555, K_res: 0.0, u_trim_points: [[13.69, 0.245], [15.52, 0.260], [16.01, 0.280], [17.05, 0.320], [18.31, 0.330], [18.98, 0.350], [19.58, 0.370], [19.78, 0.390], [20.05, 0.410], [20.58, 0.430]], b_u_points: [[14.75, 10.74], [16.25, 10.10], [17.75, 8.59], [19.00, 6.68]], thrust_rate_limit_per_s: 0.0, thrust_limits: [0.245, 0.430]}
+longitudinal_command_governor:
+  activated: true
+  envelope_source: phase313_combined_identification
+  rate_limit_active: false
+  explicit_limit_logging: true
+
+# Causal effective-channel model used only by the adaptive fault estimator.
+# The coefficients were identified from the frozen, fault-free
+# FINAL_NOMINAL_DT_REFINED_90S_20260911 run using
+#   X2_dot = a_nom + b_nom .* u_effective
+# after a 0.16 s causal derivative filter.  They are a host-side identified
+# parameter set, not a MATLAB-export parity claim.  The estimator never reads
+# the configured true fault rho/bias.
+adaptive_fault_estimator:
+  parameter_source: nominal_90s_host_identification
+  derivative_filter_alpha: 0.85
+  lambda_bounds: [0.2, 1.15]
+  bias_limit: [50.0, 1.5, 1.5]
+  Gamma_lambda: [0.15, 0.12, 0.12]
+  Gamma_bias: [0.08, 0.06, 0.06]
+  a_nom:
+    - [-0.0208028, -0.0004402, -0.0045546]
+    - [-0.0240780, -0.0005142, -0.0045801]
+    - [-0.0108034, -0.0000565, -0.0045430]
+    - [-0.0150895, -0.0000765, -0.0045225]
+  b_nom:
+    - [0.8300170, 41.7144717, 0.3631325]
+    - [0.8369201, 41.7905756, 0.3661369]
+    - [0.8559225, 40.9942455, 0.3537998]
+    - [0.8228947, 40.7439010, 0.3522542]

@@ -1,0 +1,28 @@
+<launch>
+  <arg name="excel_path"
+       default="$(find uav_sim)/data/UAV_dataset_4uav_ros_vtol_combined.xlsx" />
+  <arg name="config_file"
+       default="$(find uav_sim)/config/dt_lstm_controller.yaml" />
+  <arg name="scenario_config"
+       default="$(find uav_sim)/config/paper_scenarios.yaml" />
+  <arg name="output_dir" default="~/.ros/uav_sim_shadow" />
+  <arg name="update_rate" default="50.0" />
+  <arg name="state_alignment_max_age" default="0.05" />
+  <arg name="duration" default="90.0" />
+  <arg name="require_replay_active" default="true" />
+  <arg name="lstm_parameter_source" default="temporary_python" />
+
+  <!-- Read-only SIL shadow. It has no AttitudeTarget/setpoint publisher. -->
+  <node pkg="uav_sim" type="dt_lstm_ros_controller.py"
+        name="dt_lstm_ros_controller" output="screen" required="true">
+    <param name="excel_path" value="$(arg excel_path)" />
+    <param name="config_file" value="$(arg config_file)" />
+    <param name="scenario_config" value="$(arg scenario_config)" />
+    <param name="output_dir" value="$(arg output_dir)" />
+    <param name="update_rate" value="$(arg update_rate)" />
+    <param name="state_alignment_max_age" value="$(arg state_alignment_max_age)" />
+    <param name="duration" value="$(arg duration)" />
+    <param name="require_replay_active" value="$(arg require_replay_active)" />
+    <param name="lstm_parameter_source" value="$(arg lstm_parameter_source)" />
+  </node>
+</launch>

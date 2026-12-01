@@ -1,0 +1,26 @@
+# Preview only: project the unchanged workbook onto a one-fault scenario.
+# This file does not modify the workbook or the active paper_scenarios.yaml.
+source_workbook: UAV_dataset_4uav_ros_vtol_combined.xlsx
+
+fault:
+  enabled: true
+  uav_id: 1
+  channel: 1
+  start_time: 30.0
+  end_time: 34.0
+  mode: event_label_only
+  schedule_source: Excel/UAV1/Fault_Flag
+  channel_source: temporary_selection_not_present_in_excel
+  physical_actuator_fault: NOT_INJECTED
+
+dos:
+  source: Excel DoS_Flag and Communication_Links
+  physical_links:
+    - {link: a41, start_time: 10.0, end_time: 17.0}
+    - {link: a13, start_time: 20.0, end_time: 28.0}
+    - {link: a24, start_time: 35.0, end_time: 42.0}
+    - {link: a31, start_time: 40.0, end_time: 48.0}
+    - {link: a42, start_time: 50.0, end_time: 57.0}
+  leader_links:
+    - {link: a02, start_time: 15.0, end_time: 22.0}
+    - {link: a03, start_time: 65.0, end_time: 71.0}

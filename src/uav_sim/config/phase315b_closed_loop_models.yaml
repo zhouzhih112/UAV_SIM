@@ -1,0 +1,31 @@
+sample_rate_hz: 50.0
+dt: 0.02
+duration_s: 90.0
+
+alignment:
+  state_method: linear
+  command_method: previous
+  max_state_gap_s: 0.06
+  max_command_age_s: 0.06
+
+split:
+  train: [0.0, 30.0]
+  validation: [30.5, 60.0]
+  test: [60.5, 90.0]
+  guard_s: 0.5
+
+ridge_lambdas:
+  - 0.0
+  - 1.0e-6
+  - 1.0e-5
+  - 1.0e-4
+  - 1.0e-3
+  - 1.0e-2
+  - 1.0e-1
+  - 1.0
+
+fault_detection:
+  percentile: 99.9
+  persistence_samples: 3
+  hysteresis_ratio: 0.8
+  covariance_epsilon: 1.0e-8

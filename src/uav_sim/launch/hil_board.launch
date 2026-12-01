@@ -1,0 +1,52 @@
+<launch>
+  <arg name="uav_id" default="0" />
+  <arg name="uav_name" default="UAV1" />
+  <arg name="node_name" default="resilient_controller_uav1" />
+  <arg name="local_ip" default="$(optenv ROS_IP)" />
+  <arg name="controller_mode" default="2" />
+  <arg name="update_rate" default="50.0" />
+  <arg name="excel_path"
+       default="$(find uav_sim)/data/UAV_dataset_4uav_ros_vtol_combined.xlsx" />
+  <arg name="controller_common_config"
+       default="$(find uav_sim)/config/resilient_controller_common.yaml" />
+  <!-- Match the current validated host-side longitudinal adapter. -->
+  <arg name="speed_actuation_mode" default="refined_identified" />
+  <arg name="prediction_limit" default="5.0" />
+  <arg name="fault_compensation_mode" default="off" />
+  <arg name="bounded_tracking_gain_level" default="BASE" />
+  <arg name="detector_mode" default="off" />
+  <arg name="dt_speed_test_mode" default="OFF" />
+  <arg name="matlab_dt_mode" default="OFF" />
+  <arg name="lstm_parameter_source" default="temporary_python" />
+  <arg name="matlab_controller_parameter_file" default="" />
+  <arg name="matlab_dt_channel_calibration_file" default="" />
+  <arg name="timing_output_dir" default="/tmp/uav_sim_hil_timing" />
+
+  <node pkg="uav_sim" type="resilient_board_controller.py"
+        name="$(arg node_name)" output="screen" required="true">
+    <rosparam command="load" file="$(arg controller_common_config)" />
+    <param name="uav_id" value="$(arg uav_id)" />
+    <param name="uav_name" value="$(arg uav_name)" />
+    <param name="local_ip" value="$(arg local_ip)" />
+    <param name="controller_mode" value="$(arg controller_mode)" />
+    <param name="update_rate" value="$(arg update_rate)" />
+    <param name="excel_path" value="$(arg excel_path)" />
+    <!-- One message contains own state and all currently available neighbor
+         states at a shared host-generated 50 Hz epoch. -->
+    <param name="state_snapshot_source" value="hil_atomic_frame" />
+    <param name="speed_actuation_mode" value="$(arg speed_actuation_mode)" />
+    <param name="prediction_limit" value="$(arg prediction_limit)" />
+    <param name="fault_compensation_mode" value="$(arg fault_compensation_mode)" />
+    <param name="bounded_tracking_gain_level" value="$(arg bounded_tracking_gain_level)" />
+    <param name="detector_mode" value="$(arg detector_mode)" />
+    <param name="dt_speed_test_mode" value="$(arg dt_speed_test_mode)" />
+    <param name="matlab_dt_mode" value="$(arg matlab_dt_mode)" />
+    <param name="lstm_parameter_source" value="$(arg lstm_parameter_source)" />
+    <param name="matlab_controller_parameter_file"
+           value="$(arg matlab_controller_parameter_file)" />
+    <param name="matlab_dt_channel_calibration_file"
+           value="$(arg matlab_dt_channel_calibration_file)" />
+    <param name="timing_output_dir" value="$(arg timing_output_dir)" />
+    <param name="scenario_config_param" value="/uav_sim/paper" />
+  </node>
+</launch>

@@ -1,0 +1,26 @@
+# Phase 3.9 UAV1 local-envelope expansion. Each new level is approached in a
+# separate hold and followed by trim. A safety violation latches trim for the
+# remainder of the run.
+target_uav_id: 1
+trim: 0.369
+safe_thrust_bounds: [0.30, 0.45]
+fixed_bank: 0.0
+safety:
+  maximum_abs_roll: 0.18
+  maximum_abs_pitch: 0.18
+  maximum_abs_gamma: 0.12
+  minimum_speed: 14.0
+  maximum_speed: 22.0
+  maximum_altitude_deviation: 6.0
+segments:
+  - {id: settle_trim, kind: trim, start: 0.0, end: 10.0, thrust: 0.369}
+  - {id: expand_low_032, kind: expansion, start: 10.0, end: 20.0, thrust: 0.32}
+  - {id: return_1, kind: trim, start: 20.0, end: 25.0, thrust: 0.369}
+  - {id: expand_low_031, kind: expansion, start: 25.0, end: 35.0, thrust: 0.31}
+  - {id: return_2, kind: trim, start: 35.0, end: 40.0, thrust: 0.369}
+  - {id: expand_low_030, kind: expansion, start: 40.0, end: 50.0, thrust: 0.30}
+  - {id: return_3, kind: trim, start: 50.0, end: 55.0, thrust: 0.369}
+  - {id: expand_high_044, kind: expansion, start: 55.0, end: 65.0, thrust: 0.44}
+  - {id: return_4, kind: trim, start: 65.0, end: 70.0, thrust: 0.369}
+  - {id: expand_high_045, kind: expansion, start: 70.0, end: 80.0, thrust: 0.45}
+  - {id: final_trim, kind: trim, start: 80.0, end: 90.0, thrust: 0.369}

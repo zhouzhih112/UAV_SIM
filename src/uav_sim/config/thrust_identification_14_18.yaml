@@ -1,0 +1,33 @@
+# Phase 3.12 downward extension of the longitudinal identification range.
+# This is a separate experiment schedule; the existing Phase-3.9 config is
+# intentionally left untouched.  The lower safety floor is only a flight
+# abort guard; analysis retains samples in the requested 14--18.5 m/s range.
+target_uav_id: 1
+trim: 0.369
+safe_thrust_bounds: [0.22, 0.45]
+fixed_bank: 0.0
+safety:
+  maximum_abs_roll: 0.18
+  maximum_abs_pitch: 0.18
+  maximum_abs_gamma: 0.12
+  minimum_speed: 13.5
+  maximum_speed: 22.0
+  maximum_altitude_deviation: 6.0
+segments:
+  # Descending holds cover the low-speed steady map without jumping directly
+  # from the original 0.369 trim to the lowest excitation.
+  - {id: descend_030, kind: trim, start: 0.0, end: 8.0, thrust: 0.30}
+  - {id: hold_0285, kind: sweep, start: 8.0, end: 18.0, thrust: 0.285}
+  - {id: hold_0265, kind: sweep, start: 18.0, end: 28.0, thrust: 0.265}
+  - {id: hold_0245, kind: sweep, start: 28.0, end: 38.0, thrust: 0.245}
+  - {id: hold_0230, kind: sweep, start: 38.0, end: 48.0, thrust: 0.230}
+  - {id: hold_0220, kind: sweep, start: 48.0, end: 58.0, thrust: 0.220}
+  # Small bounded steps provide dynamic authority in the same range.
+  - {id: step_0240, kind: step, start: 58.0, end: 62.0, thrust: 0.240}
+  - {id: step_0260, kind: step, start: 62.0, end: 66.0, thrust: 0.260}
+  - {id: step_0280, kind: step, start: 66.0, end: 70.0, thrust: 0.280}
+  - {id: step_0300, kind: step, start: 70.0, end: 74.0, thrust: 0.300}
+  - {id: step_0320, kind: step, start: 74.0, end: 78.0, thrust: 0.320}
+  - {id: step_0300_return, kind: step, start: 78.0, end: 82.0, thrust: 0.300}
+  - {id: step_0280_return, kind: step, start: 82.0, end: 86.0, thrust: 0.280}
+  - {id: final_0300, kind: trim, start: 86.0, end: 90.0, thrust: 0.300}
