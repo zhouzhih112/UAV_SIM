@@ -418,9 +418,17 @@ class DTControllerCore:
             if source not in neighbor_states:
                 raise ValueError("missing nominal incoming neighbor UAV%d" % (source + 1))
             current_neighbor = _state6(neighbor_states[source])
-            rate = tuple(float(value) for value in neighbor_x2dot.get(source, (0.0, 0.0, 0.0)))
-            residual = tuple(float(value) for value in neighbor_lstm_residual.get(source, (0.0, 0.0, 0.0)))
-            rate = tuple(a + b for a, b in zip(rate, residual))
+            # Only override the reconstructed derivative when a genuine
+            # neighbor derivative measurement was supplied.  Passing a zero
+            # tuple otherwise suppresses the twin's own causal differentiation
+            # and makes a turning neighbor look stationary.
+            if source in neighbor_x2dot:
+                base_rate = tuple(float(v) for v in neighbor_x2dot[source])
+                res_rate = tuple(float(v) for v in neighbor_lstm_residual.get(
+                    source, (0.0, 0.0, 0.0)))
+                rate = tuple(a + b for a, b in zip(base_rate, res_rate))
+            else:
+                rate = None
             link_ok = _lookup_status(physical_link_status, source)
             if source not in self.neighbor_trackers:
                 self.neighbor_trackers[source] = BoundedLinkDigitalTwin(
@@ -477,18 +485,17 @@ class DTControllerCore:
         position_correction_xyz = tuple(
             desired - base for desired, base in zip(vref_xyz, v0xyz)
         )
+        # Always forward the speed envelope and along-track authority,
+        # including in vector_norm mode.  tangent_speed is the physical mode
+        # for fixed-wing flight: only the along-track component may change
+        # scalar airspeed, so lateral path corrections during a turn cannot
+        # inflate the speed target and drive thrust to saturation.
         x2_mapping = position_to_x2(
             leader_used[3], leader_used[4], leader_used[5],
             position_correction_xyz,
             mode=self.parameters.position_to_x2_mode,
-            speed_bounds=(
-                self.parameters.speed_bounds
-                if self.parameters.position_to_x2_mode != VECTOR_NORM else None
-            ),
-            max_along_speed_correction=(
-                self.parameters.max_along_speed_correction
-                if self.parameters.position_to_x2_mode != VECTOR_NORM else None
-            ),
+            speed_bounds=self.parameters.speed_bounds,
+            max_along_speed_correction=self.parameters.max_along_speed_correction,
         )
         desired_x2_raw = x2_mapping["desired_x2"]
         if self.parameters.speed_command_mode == REFERENCE_ONLY_DIAGNOSTIC:
@@ -525,10 +532,17 @@ class DTControllerCore:
         a_nom = self.parameters.a_nom[self.uav_id]
         b_nom = self.parameters.b_nom[self.uav_id]
         u_nom = []
-        for desired, a, b, feedforward in zip(desired_x2dot, a_nom, b_nom, replay_control):
+        # Fixed per-channel authority.  The original 0.5*|feedforward| rule
+        # scales the thrust limit with the Excel thrust trim (~27), allowing a
+        # single correction step of up to ~13.5 thrust units.  With an
+        # uncalibrated thrust channel that drove the formation divergent.
+        # Keep thrust increments small until the thrust model is identified.
+        channel_limits = (3.0, 0.35, 0.35)
+        for ch_idx, (desired, a, b, feedforward) in enumerate(
+                zip(desired_x2dot, a_nom, b_nom, replay_control)):
             denominator_b = float(b) if abs(float(b)) >= 1.0e-4 else (1.0e-4 if float(b) >= 0 else -1.0e-4)
             correction = (desired - float(a)) / denominator_b
-            limit = 0.5 * max(1.0, abs(float(feedforward)))
+            limit = channel_limits[ch_idx]
             correction = max(-limit, min(limit, correction))
             u_nom.append(float(feedforward) + correction)
         lambda_before = self.lambda_hat

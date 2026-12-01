@@ -51,14 +51,16 @@ controller_parameters:
   kp_high: [0.010, 0.010, 0.008]
 
   # Scalar speed extraction from the full position-layer velocity command.
-  # vector_norm is the frozen baseline; tangent_speed is an opt-in candidate.
-  position_to_x2_mode: vector_norm
+  # tangent_speed is the fixed-wing physical mode: only the along-track
+  # component changes airspeed, so lateral corrections in a turn cannot push
+  # the speed target and saturate thrust. vector_norm is kept for parity only.
+  position_to_x2_mode: tangent_speed
   # Phase 3.7 diagnostic override. Production behavior remains the default.
   speed_command_mode: formation_generated
-  fixed_wing_speed_bounds: [14.0, 27.0]
-  # Null preserves the unbounded offline candidate. Set only after auditing
-  # the measured c_along 99th percentile and maximum.
-  max_along_speed_correction: null
+  fixed_wing_speed_bounds: [14.0, 22.0]
+  # Bound the along-track authority so a single position-layer correction
+  # cannot request an unbounded speed change.
+  max_along_speed_correction: 2.0
 
   # X2 fixed-time layer
   mu2: 0.65
@@ -67,10 +69,13 @@ controller_parameters:
   kx2_high: [0.15, 0.15, 0.15]
 
   # Adaptive effective-channel estimator
+  # Thrust channel (index 0) gains stay zero until the thrust model is
+  # identified; otherwise the uncalibrated channel accumulates a false fault
+  # estimate and drives thrust to saturation. Lateral channels retain gains.
   lambda_bounds: [0.2, 1.15]
   bias_limit: [50.0, 1.5, 1.5]
-  Gamma_lambda: [0.15, 0.12, 0.12]
-  Gamma_bias: [0.08, 0.06, 0.06]
+  Gamma_lambda: [0.0, 0.12, 0.12]
+  Gamma_bias: [0.0, 0.06, 0.06]
 
   # Until MATLAB calibration is exported, use the deterministic fallback
   # channel model. These are not claimed MATLAB-calibrated values.

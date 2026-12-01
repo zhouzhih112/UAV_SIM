@@ -37,6 +37,14 @@ paper_experiment.launch
 
 **当前建议**：不要用 `matlab_dt_mode:=ACTIVE` 做闭环接管；先用 SHADOW 验证算法。若要继续排查 ACTIVE，需回到源码检查 `desired_Vdot`、`c_along` 与推力上限的交互，而不是继续调通道增益。
 
+**已应用的三项修复（待实飞验证）**：
+
+1. `position_to_x2_mode` 改为 `tangent_speed`，速度包络 `[14, 22]`、`max_along_speed_correction=2.0`；`dt_controller_core.py` 对所有模式都下发 speed_bounds/along 限幅，不再允许 vector_norm 绕过。
+2. 通道反解限幅改为固定 `channel_limits=(3.0, 0.35, 0.35)`，替代原来 `0.5*max(1,|feedforward|)`（推力通道上限从 ~13.5 降到 3.0）；未标定推力通道自适应增益保持 0。
+3. 邻居 DT 仅在确有 `neighbor_x2dot` 时覆盖 `received_rate`，否则传 `None` 让 `BoundedLinkDigitalTwin` 自主差分，避免把转弯邻居当成静止。
+
+离线复现验证：大误差输入 `desired_x2dot=-4.0` 时推力修正被限制在 -3.0（旧规则可达 -13.5），`desired_x2` 被夹到 14.0 下限；31 个 HIL 单元测试全部通过。**尚未做带板实飞验证。**
+
 ### 2.2 通道标定结果（离线）
 
 `scripts/calibrate_dt_channels.py` 移植了 `dt_based_diamond_5agents.m` 第 10 节的 `dX2 = a + b*U` 回归：
