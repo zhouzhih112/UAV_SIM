@@ -39,17 +39,23 @@ paper_experiment.launch
 - 航向误差从 ±2 rad 降到 **-0.06~+0.08 rad**；psi3 负值比例 80% → 0%
 - 离线：单步 chi=+2.1 rad 输出 roll=+25.8°（正确右滚）；12 s 闭环 ±2.1 → 0.015 rad 收敛
 
-**仍未解决**：t=0~2 s 有一次 -0.43 rad 的横向瞬态过冲（y 掉约 30 m 后缓慢拉回但位置无法恢复）。这是横向增益/初始响应调参问题，不是符号错误。下一步调 `kx2` 横向分量或加横向瞬态阻尼，目标是把编队 RMSE 从数十米压到 SHADOW 的<0.1 m 量级。
+**仍未解决**：t=0~2 s 有一次 -0.43 rad 的横向瞬态过冲（y 掉约 30 m 后缓慢拉回但位置无法恢复）。离线审计（见 `docs/AUDIT_REPORT_20261201.md`）确认：这是**控制权切换瞬间的满舵阶跃**——bag 中 t=122.172 s 切换时 roll 从转换保持值 `-0.350 rad` 跳到 `+0.450 rad`，即 bumpless transfer 缺失，不是横向增益或符号问题。
+
+**符号机制修正（重要）**：此前"psi3 变负导致 atan2 跳象限翻转 bank 符号"的表述不准确。`signed-alpha`（`resilient_control.py:134-156`）是无损等效向量表示（重构误差 ~1e-18），atan2 本身不翻符号。真实机制是 psi3<0 使 bank 落入 `|bank|>90°` 表示域，经 `applied_bank=clamp(±0.45)` 后 roll 符号与期望转向相反。psi3 限正令 alpha>0、bank 回到第一/四象限。**不得重复翻转 roll 符号，不得删除 signed-alpha 分支。**
 
 **符号/单位排查结论**：`guidance_bank_to_px4_roll` 取反正确；单位全程 rad（b_nom[1]=50.5 量纲 1/s）；`chi=atan2(vy,vx)` ENU 定义正确；`replay_control[1]` 与 u_cmd[1] 同为有效通道量纲——四者均无问题。
 
-**已应用的三项修复（待实飞验证）**：
+**已应用的三项修复**：
 
-1. `position_to_x2_mode` 改为 `tangent_speed`，速度包络 `[14, 22]`、`max_along_speed_correction=2.0`；`dt_controller_core.py` 对所有模式都下发 speed_bounds/along 限幅，不再允许 vector_norm 绕过。
+1. `position_to_x2_mode` 改为 `tangent_speed`，速度包络 `[14, 22]`、`max_along_speed_correction=2.0`；`dt_controller_core.py` 对所有模式下发 speed_bounds/along 参数。**注意**：`position_to_x2.py:97-105` 中包络只在 tangent_speed 分支生效，vector_norm 分支忽略 speed_bounds；且 ACTIVE 的 speed_bounds 在 `resilient_trajectory_controller.py:1107` 被 ROS `~minimum_speed/~maximum_speed` 覆盖（默认上限 27）。详见审查报告 B 节。
 2. 通道反解限幅改为固定 `channel_limits=(3.0, 0.35, 0.35)`，替代原来 `0.5*max(1,|feedforward|)`（推力通道上限从 ~13.5 降到 3.0）；未标定推力通道自适应增益保持 0。
 3. 邻居 DT 仅在确有 `neighbor_x2dot` 时覆盖 `received_rate`，否则传 `None` 让 `BoundedLinkDigitalTwin` 自主差分，避免把转弯邻居当成静止。
 
-离线复现验证：大误差输入 `desired_x2dot=-4.0` 时推力修正被限制在 -3.0（旧规则可达 -13.5），`desired_x2` 被夹到 14.0 下限；31 个 HIL 单元测试全部通过。**尚未做带板实飞验证。**
+离线复现验证：大误差输入 `desired_x2dot=-4.0` 时推力修正被限制在 -3.0（旧规则可达 -13.5），`desired_x2` 被夹到 14.0 下限。
+
+**测试状态（离线审计 2026-12-01）**：HIL 库 31 passed / 1 skipped；`test_resilient_control.py` 12 passed；`test_hil_atomic_frame.py` 3 passed；新增 `test/test_active_channel_semantics.py` 8 passed。`test` 目录 discover 有 7 个 `_FailedTest`（缺被精简移除的分析脚本依赖，非断言失败）。环境 `/usr/bin/python3` 3.8.10、无 pytest、用 unittest。
+
+**实飞验证**：第 1/2/3 层修复分别由 run07、run08 带板验证；psi3 符号修复（run08）确认有效。**完整可审计证据、参数生效矩阵、run04/07/08 对比、MATLAB/Python 模型一致性见 `docs/AUDIT_REPORT_20261201.md`。**
 
 ### 2.2 通道标定结果（离线）
 
