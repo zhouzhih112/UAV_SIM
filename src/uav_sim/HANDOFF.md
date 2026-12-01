@@ -1,0 +1,106 @@
+# UAV_SIM 交接报告（2026-12-01 更新）
+
+## 1. 项目目标
+
+ROS 1 Noetic + Gazebo Classic + PX4 SITL + MAVROS 仿真 **4 架固定翼 VTOL**，垂直起飞至 50 m、前转换后跟踪 Excel 参考轨迹（`x, y, h, V, chi, gamma, mu, alpha, beta, ...`），并在 DoS + 执行器故障场景下验证容错编队控制。
+
+控制链路：
+
+```text
+paper_experiment.launch
+  -> fixed_wing_backend.launch (Gazebo + 4x PX4/MAVROS)
+       -> resilient_trajectory_controller.py  (主机权威，SHADOW 模式)
+  -> hil_host_bridge / dos_link_emulator (50 Hz 原子状态帧)
+       -> 4x NVIDIA 板: resilient_board_controller.py
+            -> resilient_trajectory_controller.py
+                 -> uav_sim_hil/* (数字孪生、LSTM 残差、固定时间、通道反解)
+```
+
+默认工作簿：`data/UAV_dataset_4uav_ros_vtol_combined.xlsx`（不入 git，本地保留）。
+批处理入口：`scripts/paper_experiment.py` / `paper_experiment.launch`。
+
+## 2. 当前最重要的结论
+
+### 2.1 编队误差问题已定位：DT ACTIVE 链路不可用
+
+**SHADOW 链路正常**：带板 HIL SHADOW（run `atomic_sync_shadow_turn30_20261201_04`）编队 RMSE 仅 **0.066~0.088 m**，原子帧稳定 50 Hz，初始交接正常。
+
+**DT ACTIVE 链路三轮全部发散**：
+
+| run | 配置 | 编队 RMSE (UAV1~4) |
+|---|---|---|
+| `atomic_sync_active_turn30_20261201_01` | 未标定，b_nom=1 | 10.6 / 60.3 / 88.8 / 33.6 m |
+| `dt_active_calibrated_turn30_20261201_01` | psi2≈50 + T≈0.04 | 386 / 381 / 345 / 346 m |
+| `dt_active_psi2only_turn30_20261201_02` | 仅 psi2≈50，T=1 | 452 / 365 / 412 / 395 m |
+
+**结论**：发散主因既不是 psi2 饱和，也不是 T 通道标定，而是 **DT 控制律的沿航迹速度闭环本身在持续加推力**（T 从 27 涨到 35~40，速度冲到 22 m/s）。psi2 标定本身是有效的：饱和时间从 53~66% 降到 0%。
+
+**当前建议**：不要用 `matlab_dt_mode:=ACTIVE` 做闭环接管；先用 SHADOW 验证算法。若要继续排查 ACTIVE，需回到源码检查 `desired_Vdot`、`c_along` 与推力上限的交互，而不是继续调通道增益。
+
+### 2.2 通道标定结果（离线）
+
+`scripts/calibrate_dt_channels.py` 移植了 `dt_based_diamond_5agents.m` 第 10 节的 `dX2 = a + b*U` 回归：
+
+- **psi2**：b ≈ 50，R² = 0.95~0.96，可靠 → 已写入 `config/dt_active_channel_calibration.yaml`
+- **psi3**：b ≈ 0.30，R² = 0.16~0.17，跨 run 不一致 → 保持占位值 1.0
+- **T**：b ≈ 0.04，R² ≈ 0.48 → 不要接入（反解除以 b 会放大修正约 25 倍导致推力暴走）
+
+注意：标定文件里 `a_nom` 全置零。回归截距是绝对工作点偏置（T 通道约 -0.83），而反解把它当增量补偿用，直接用会加约 20 单位推力。
+
+## 3. 安全闸门（已加）
+
+`resilient_trajectory_controller.py` 新增：
+
+- `~matlab_dt_channel_calibration_file` 参数，加载标定的 `a_nom/b_nom`
+- **ACTIVE + temporary_python 且无标定文件 → 直接抛错拒绝启动**，避免再用 b_nom=1 起飞
+
+`remote_board_manager.py` / `hil_board.launch` 已透传 `--matlab-dt-channel-calibration-file`。
+
+## 4. 环境与已知坑
+
+1. **NVIDIA GLX 损坏**：`nvidia-smi` 连不上驱动，Gazebo/图形程序会卡在 GLX 初始化。启动 Gazebo 必须加：
+   ```bash
+   export __GLX_VENDOR_LIBRARY_NAME=mesa LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+   ```
+   建议有空修复 NVIDIA 驱动。
+2. **Python 环境抢占**：WorkBuddy 自带 Python 3.13 会抢占 PATH，导致 ROS 脚本缺 `yaml`。运行 roslaunch 前用：
+   ```bash
+   PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin bash -c '...'
+   ```
+3. **板端参数一致性**：`hil_board.launch` 默认 `speed_actuation_mode=refined_identified`，与主机 `legacy_linear` 不一致会导致板端启动即退出，必须显式传 `--speed-actuation-mode legacy_linear`。
+4. **四块板**：192.168.1.103~106（用户 nvidia），SSH 密码需现场输入。`remote_board_manager.py <ip> check|start|stop|log` 管理。
+5. **CLI 安装代理**：Google Antigravity CLI 官方脚本依赖 release manifest 域名，代理指向 `127.0.0.1:7897` 时连不上，切到可用代理后正常。
+
+## 5. 复现命令
+
+带板 SHADOW 验证（安全）：
+
+```bash
+# 主机（后台）
+roslaunch uav_sim paper_experiment.launch scenario:=nominal controller_mode:=2 seed:=1 \
+  run_id:=<new_run> excel_path:=<turn90 workbook> run_duration:=30.0 \
+  hil_execution_mode:=hil4_shadow r11c_state_source_mode:=SOURCE_SIDE_FIXED \
+  r11c_source_feedback_rate:=80.0 gazebo_gui:=false
+
+# 四板（另开终端）
+for ip in 192.168.1.103 192.168.1.104 192.168.1.105 192.168.1.106; do
+  python3 scripts/remote_board_manager.py $ip start --speed-actuation-mode legacy_linear
+done
+```
+
+结果在 `/home/lu/uav_sim_results/<run_id>/summary.yaml`，含编队/跟踪 RMSE 与全量 CSV/bag。
+
+## 6. GitHub 仓库
+
+https://github.com/zhouzhih112/UAV_SIM
+
+- 只保留运行核心代码（128 文件）：`src/uav_sim/{src,config,launch,test,worlds}` + 24 个核心脚本 + 包元数据
+- 本地备份 tag：`backup-before-slim`（原始 2172 文件）、`backup-slim-226`（中间版）可恢复被删的分析脚本与文档
+- 大体积数据/结果/图表不入 git，保留在本地 `data/` 与 `/home/lu/uav_sim_results/`
+
+## 7. 待办
+
+1. 源码级排查 DT ACTIVE 的速度闭环（`desired_Vdot` / `c_along` / 推力上限）
+2. 对 psi3 通道做专门小幅激励辨识（R² 目前太低）
+3. 修复本机 NVIDIA 驱动或长期切软件渲染
+4. 如需要被删的分析脚本/文档，从 tag 恢复后再选择性上传
