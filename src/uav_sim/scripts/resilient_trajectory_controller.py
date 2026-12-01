@@ -1063,13 +1063,26 @@ class ResilientTrajectoryController:
                     )
                 with open(calibration_path, "r", encoding="utf-8") as handle:
                     calibration_yaml = yaml.safe_load(handle) or {}
-                for key in ("a_nom", "b_nom"):
+                for key in ("a_nom", "b_nom", "position_to_x2_mode",
+                            "fixed_wing_speed_bounds",
+                            "max_along_speed_correction"):
                     if key in calibration_yaml:
                         calibration_values[key] = calibration_yaml[key]
-                if self.matlab_dt_mode == "ACTIVE" and "b_nom" not in calibration_values:
-                    raise ValueError(
-                        "ACTIVE channel calibration must define b_nom"
-                    )
+                if self.matlab_dt_mode == "ACTIVE":
+                    if "b_nom" not in calibration_values:
+                        raise ValueError(
+                            "ACTIVE channel calibration must define b_nom"
+                        )
+                    if calibration_values.get("position_to_x2_mode") != "tangent_speed":
+                        raise ValueError(
+                            "ACTIVE requires position_to_x2_mode=tangent_speed in the "
+                            "calibration file; vector_norm has no speed envelope and "
+                            "produces unbounded Vd"
+                        )
+                    if "fixed_wing_speed_bounds" not in calibration_values:
+                        raise ValueError(
+                            "ACTIVE requires fixed_wing_speed_bounds in the calibration file"
+                        )
             if parameter_source == "matlab_export":
                 parameter_path = os.path.abspath(os.path.expanduser(str(
                     rospy.get_param("~matlab_controller_parameter_file", "")

@@ -29,5 +29,13 @@ b_nom:
   - [1.0, 50.35865670012236, 1.0]
   - [1.0, 50.77868743416342, 1.0]
 
+# Speed-layer safety envelope. ACTIVE mode loads these directly; it does NOT
+# read config/dt_lstm_controller.yaml (that file is only for the standalone
+# SHADOW node). Without these, temporary_python() falls back to vector_norm
+# with no speed clamp, which produced Vd=41-61 m/s in run 06.
+position_to_x2_mode: tangent_speed
+fixed_wing_speed_bounds: [14.0, 22.0]
+max_along_speed_correction: 2.0
+
 source: scripts/calibrate_dt_channels.py offline regression 2026-12-01
 activation_status: calibrated_active_candidate_psi2_only
