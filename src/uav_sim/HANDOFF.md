@@ -21,21 +21,27 @@ paper_experiment.launch
 
 ## 2. 当前最重要的结论
 
-### 2.1 编队误差问题已定位：DT ACTIVE 链路不可用
+### 2.1 编队误差诊断与 DT ACTIVE 修复进展
 
 **SHADOW 链路正常**：带板 HIL SHADOW（run `atomic_sync_shadow_turn30_20261201_04`）编队 RMSE 仅 **0.066~0.088 m**，原子帧稳定 50 Hz，初始交接正常。
 
-**DT ACTIVE 链路三轮全部发散**：
+**DT ACTIVE 发散的三层根因（逐一定位并修复）**：
 
-| run | 配置 | 编队 RMSE (UAV1~4) |
-|---|---|---|
-| `atomic_sync_active_turn30_20261201_01` | 未标定，b_nom=1 | 10.6 / 60.3 / 88.8 / 33.6 m |
-| `dt_active_calibrated_turn30_20261201_01` | psi2≈50 + T≈0.04 | 386 / 381 / 345 / 346 m |
-| `dt_active_psi2only_turn30_20261201_02` | 仅 psi2≈50，T=1 | 452 / 365 / 412 / 395 m |
+| 层 | run | 编队 RMSE (UAV1~4) | 根因 |
+|---|---|---|---|
+| 1 | `atomic_sync_active_turn30_20261201_01` | 10.6 / 60.3 / 88.8 / 33.6 m | b_nom=1 未标定，psi2 饱和 53~66% |
+| 2 | `dt_active_calibrated_turn30_20261201_01` / `..._psi2only_02` | 345~452 m | T 通道 b=0.04 反解放大 25 倍；ACTIVE 未加载 tangent_speed/速度包络 → Vd 冲到 41~107 m/s |
+| 3 | `dt_active_envelope_turn30_20261201_07` | 335~398 m | psi3=alpha·cos(mu) 被 gamma 反解推成负值（80% 时间）→ atan2(psi2,psi3) 跳象限 → roll 反号 → 航向正反馈到 ±2 rad |
 
-**结论**：发散主因既不是 psi2 饱和，也不是 T 通道标定，而是 **DT 控制律的沿航迹速度闭环本身在持续加推力**（T 从 27 涨到 35~40，速度冲到 22 m/s）。psi2 标定本身是有效的：饱和时间从 53~66% 降到 0%。
+**第 3 层已修复并实飞验证**（commit `8d6422f`）：`dt_controller_core.py` 新增 `min_effective_psi3`（ACTIVE 配置 0.01 = 参考 trim alpha），通道反解后截断 psi3 为正。带板 run `dt_active_signfix_turn30_20261201_08`：
 
-**当前建议**：不要用 `matlab_dt_mode:=ACTIVE` 做闭环接管；先用 SHADOW 验证算法。若要继续排查 ACTIVE，需回到源码检查 `desired_Vdot`、`c_along` 与推力上限的交互，而不是继续调通道增益。
+- 编队 RMSE **28.6 / 49.8 / 59.8 / 84.8 m**（较修复前改善 5~13 倍）
+- 航向误差从 ±2 rad 降到 **-0.06~+0.08 rad**；psi3 负值比例 80% → 0%
+- 离线：单步 chi=+2.1 rad 输出 roll=+25.8°（正确右滚）；12 s 闭环 ±2.1 → 0.015 rad 收敛
+
+**仍未解决**：t=0~2 s 有一次 -0.43 rad 的横向瞬态过冲（y 掉约 30 m 后缓慢拉回但位置无法恢复）。这是横向增益/初始响应调参问题，不是符号错误。下一步调 `kx2` 横向分量或加横向瞬态阻尼，目标是把编队 RMSE 从数十米压到 SHADOW 的<0.1 m 量级。
+
+**符号/单位排查结论**：`guidance_bank_to_px4_roll` 取反正确；单位全程 rad（b_nom[1]=50.5 量纲 1/s）；`chi=atan2(vy,vx)` ENU 定义正确；`replay_control[1]` 与 u_cmd[1] 同为有效通道量纲——四者均无问题。
 
 **已应用的三项修复（待实飞验证）**：
 
