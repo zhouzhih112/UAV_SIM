@@ -37,5 +37,11 @@ position_to_x2_mode: tangent_speed
 fixed_wing_speed_bounds: [14.0, 22.0]
 max_along_speed_correction: 2.0
 
+# psi3 = alpha*cos(mu) must stay positive in normal flight.  The reference
+# trim alpha is 0.01 rad.  Without this floor the gamma-channel inversion
+# drove psi3 negative ~80% of the time, flipping atan2(psi2, psi3) into the
+# wrong quadrant and reversing the roll command -> positive heading feedback.
+min_effective_psi3: 0.01
+
 source: scripts/calibrate_dt_channels.py offline regression 2026-12-01
 activation_status: calibrated_active_candidate_psi2_only

@@ -1065,7 +1065,8 @@ class ResilientTrajectoryController:
                     calibration_yaml = yaml.safe_load(handle) or {}
                 for key in ("a_nom", "b_nom", "position_to_x2_mode",
                             "fixed_wing_speed_bounds",
-                            "max_along_speed_correction"):
+                            "max_along_speed_correction",
+                            "min_effective_psi3"):
                     if key in calibration_yaml:
                         calibration_values[key] = calibration_yaml[key]
                 if self.matlab_dt_mode == "ACTIVE":

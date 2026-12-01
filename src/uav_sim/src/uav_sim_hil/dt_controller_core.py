@@ -126,6 +126,13 @@ class ControllerParameters:
         self.max_along_speed_correction = values.get(
             "max_along_speed_correction", None
         )
+        # Effective lateral channel psi3 = alpha*cos(mu) is the longitudinal
+        # component of (alpha, mu).  For normal fixed-wing flight alpha > 0
+        # and |mu| < 90 deg, so psi3 must stay strictly positive.  An
+        # unconstrained gamma-channel inversion can push it negative, which
+        # makes atan2(psi2, psi3) jump quadrant and reverses the mapped PX4
+        # roll -> positive heading feedback.  Keep a small positive floor.
+        self.min_effective_psi3 = float(values.get("min_effective_psi3", 1.0e-3))
         self.lambda_bounds = tuple(float(value) for value in values.get("lambda_bounds", (0.2, 1.15)))
         self.bias_limit = _tuple3(values.get("bias_limit", (50.0, 1.5, 1.5)), "bias_limit")
         self.gamma_lambda = _tuple3(values.get("Gamma_lambda", (0.15, 0.12, 0.12)), "Gamma_lambda")
@@ -544,7 +551,16 @@ class DTControllerCore:
             correction = (desired - float(a)) / denominator_b
             limit = channel_limits[ch_idx]
             correction = max(-limit, min(limit, correction))
-            u_nom.append(float(feedforward) + correction)
+            channel_command = float(feedforward) + correction
+            if ch_idx == 2:
+                # psi3 = alpha*cos(mu) must be positive in normal flight.
+                # A negative value flips atan2(psi2, psi3) into the wrong
+                # quadrant, reversing the roll command and producing
+                # positive heading feedback (observed as +/-2 rad divergence).
+                channel_command = max(
+                    channel_command, self.parameters.min_effective_psi3
+                )
+            u_nom.append(channel_command)
         lambda_before = self.lambda_hat
         bias_before = self.bias_hat
         next_lambda, next_bias, ueff_meas, estimator_residual = fault_estimator_step(
